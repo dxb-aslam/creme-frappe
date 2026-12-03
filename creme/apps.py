@@ -1,0 +1,117 @@
+import click
+
+from .base import cli
+from .benches import FRAPPE_APPS, pick_bench
+from .config import Workspace
+from .util import die, out, run, which
+
+
+def find_copy(ws, app, skip_bench):
+    for b in ws.benches:
+        path = ws.bench_path(b) / "apps" / app
+        if b != skip_bench and (path / ".git").exists():
+            return path
+    return None
+
+
+def install_into_bench(ws, bench, app):
+    bp = ws.bench_path(bench)
+    python = bp / "env/bin/python"
+    if which("uv"):
+        run(["uv", "pip", "install", "--python", python, "-e", bp / "apps" / app])
+    else:
+        run([python, "-m", "pip", "install", "-q", "-e", bp / "apps" / app])
+    apps_txt = bp / "sites/apps.txt"
+    listed = apps_txt.read_text().split() if apps_txt.exists() else []
+    if app not in listed:
+        apps_txt.write_text("\n".join(listed + [app]) + "\n")
+    run(["bench", "build", "--app", app], cwd=bp)
+
+
+def get_app(ws, app, bench, branch):
+    bp = ws.bench_path(bench)
+    dest = bp / "apps" / app
+    if dest.exists():
+        die(f"{app} is already in {bench}.")
+    src = find_copy(ws, app, bench)
+    if src:
+        # Same repo in another bench: share it with a worktree instead of a second clone.
+        current = out(["git", "-C", src, "rev-parse", "--abbrev-ref", "HEAD"])
+        if not branch or branch == current:
+            branch = current
+            run(["git", "-C", src, "worktree", "add", "-b", f"{branch}-{bench}", dest, branch])
+        else:
+            run(["git", "-C", src, "worktree", "add", dest, branch])
+        install_into_bench(ws, bench, app)
+        return
+    if app in FRAPPE_APPS:
+        url = f"https://github.com/frappe/{app}"
+        branch = branch or ws.benches[bench]["frappe"]
+    else:
+        org = ws.cfg.get("github_org") or die("Set github_org in ~/.config/creme/config.yaml")
+        url = f"git@github.com:{org}/{app}.git"
+    cmd = ["bench", "get-app", url]
+    if branch:
+        cmd += ["--branch", branch]
+    run(cmd, cwd=bp)
+
+
+@cli.group()
+def app():
+    """Manage app repos."""
+
+
+@app.command("new")
+@click.argument("name")
+@click.option("--bench", "bench_name")
+def app_new(name, bench_name):
+    """Create an app and a private repo for it, then push."""
+    ws = Workspace()
+    bench_name = pick_bench(ws, bench_name)
+    org = ws.cfg.get("github_org") or die("Set github_org in ~/.config/creme/config.yaml")
+    repo = f"{org}/{name}"
+    if out(["gh", "repo", "view", repo, "--json", "name"]):
+        die(f"{repo} already exists on GitHub. Use `creme app get {name}`.")
+    bp = ws.bench_path(bench_name)
+    title = name.replace("_", " ").title()
+    author = out(["git", "config", "user.name"]) or die("Set git user.name first.")
+    email = out(["git", "config", "user.email"]) or die("Set git user.email first.")
+    # Answers for bench new-app: title, description, publisher, email; defaults for the rest.
+    answers = f"{title}\n{title}\n{author}\n{email}\n" + "\n" * 6
+    run(["bench", "new-app", name], cwd=bp, input=answers)
+    path = bp / "apps" / name
+    if not out(["git", "-C", path, "rev-parse", "HEAD"]):
+        run(["git", "-C", path, "add", "-A"])
+        run(["git", "-C", path, "commit", "-qm", "Initialize app"])
+    run(["gh", "repo", "create", repo, "--private", "--source", path, "--remote", "origin", "--push"])
+    click.echo(f"{name} created in {bench_name} and pushed to github.com/{repo}")
+
+
+@app.command("get")
+@click.argument("name")
+@click.option("--bench", "bench_name")
+@click.option("--branch")
+def app_get(name, bench_name, branch):
+    """Clone an app into a bench, or add a worktree if another bench has it."""
+    ws = Workspace()
+    get_app(ws, name, pick_bench(ws, bench_name), branch)
+
+
+@app.command("status")
+@click.option("--fetch", is_flag=True, help="git fetch first.")
+def app_status(fetch):
+    """Branch, ahead/behind and local changes for each app in each bench."""
+    ws = Workspace()
+    click.echo(f"{'BENCH':14} {'APP':22} {'BRANCH':24} {'AHEAD':>5} {'BEHIND':>6} {'CHANGED':>7}")
+    for b in ws.benches:
+        apps_dir = ws.bench_path(b) / "apps"
+        if not apps_dir.is_dir():
+            continue
+        for path in sorted(p for p in apps_dir.iterdir() if (p / ".git").exists()):
+            if fetch:
+                run(["git", "-C", path, "fetch", "-q"], check=False, capture=True)
+            branch = out(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"])
+            counts = out(["git", "-C", path, "rev-list", "--left-right", "--count", "HEAD...@{u}"]).split()
+            ahead, behind = counts if len(counts) == 2 else ("-", "-")
+            changed = len(out(["git", "-C", path, "status", "--porcelain"]).splitlines())
+            click.echo(f"{b:14} {path.name:22} {branch:24} {ahead:>5} {behind:>6} {changed:>7}")
