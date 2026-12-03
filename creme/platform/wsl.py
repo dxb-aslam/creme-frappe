@@ -7,13 +7,19 @@ from ..config import save_config
 from ..util import die, out, run, which
 from . import linux
 from .linux import (  # noqa: F401
-    dns_fix, install_deps, install_hint, mariadb_admin_cmd, mariadb_fix, setup_caddy, setup_mariadb,
+    dns_fix, install_hint, mariadb_admin_cmd, mariadb_fix, setup_caddy, setup_mariadb,
     start_caddy, start_mariadb,
 )
 
 name = "wsl"
 HOSTS = Path("/mnt/c/Windows/System32/drivers/etc/hosts")
 BEGIN, END = "# creme begin", "# creme end"
+
+
+def install_deps():
+    linux.install_deps()
+    if not which("wslview"):
+        run(["sudo", "apt-get", "install", "-y", "-q", "wslu"])
 
 
 def check_system(cfg):

@@ -100,7 +100,9 @@ def init():
     plat.setup_caddy(ws)
     caddy.ensure(ws, plat)
     agent.install(ws)
-    click.echo(f"Workspace ready at {ws.root}")
+    click.echo(f"Workspace ready at {ws.root}\n")
+    from .doctor import run_checks
+    run_checks(ws, plat)
 
 
 @cli.command("serve-lan")
