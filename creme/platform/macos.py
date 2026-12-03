@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from ..util import out, port_open, run, sudo_write, which
+from ..util import die, out, port_open, run, sudo_write, wait_port, which
 
 name = "macos"
 
@@ -20,7 +20,6 @@ def prefix():
 
 def check_system(cfg):
     if not which("brew"):
-        from ..util import die
         die("Homebrew is needed: https://brew.sh")
 
 
@@ -57,8 +56,12 @@ def setup_mariadb():
 
 
 def start_mariadb():
-    if not port_open(3306):
-        run(["brew", "services", "start", mariadb_formula()])
+    if port_open(3306) or wait_port(3306, 15):
+        return
+    # Already loaded but still starting is fine, so don't stop on a start error.
+    run(["brew", "services", "start", mariadb_formula()], check=False)
+    if not wait_port(3306, 60):
+        die(f"MariaDB did not start. Check `brew services info {mariadb_formula()}`.")
 
 
 def mariadb_admin_cmd():
