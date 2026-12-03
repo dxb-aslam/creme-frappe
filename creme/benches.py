@@ -86,7 +86,14 @@ def bench_new(name, frappe_branch, python, index):
     """Create a bench with its own port block."""
     ws = Workspace()
     if name in ws.benches:
-        die(f"Bench {name} already exists.")
+        if not (ws.bench_path(name) / "apps/frappe").is_dir():
+            die(f"Bench {name} is in the registry but its folder is missing. Remove it from creme.yaml first.")
+        # bench init already ran; a later step failed. Finish the setup.
+        click.echo(f"Bench {name} exists. Setting its ports again.")
+        set_ports(ws, name)
+        p = ws.ports(name)
+        click.echo(f"Bench {name} ready. web {p['web']}, socketio {p['socketio']}")
+        return
     used = {b["index"] for b in ws.benches.values()}
     if index is None:
         index = max(used) + 1 if used else ws.cfg.get("first_index", 0)
