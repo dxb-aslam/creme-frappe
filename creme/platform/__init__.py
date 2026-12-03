@@ -7,4 +7,7 @@ def detect():
     if sys.platform == "darwin":
         from . import macos
         return macos
-    die("This platform is not supported yet.")
+    if sys.platform.startswith("linux"):
+        from . import linux
+        return linux
+    die("Unsupported platform.")

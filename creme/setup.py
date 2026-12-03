@@ -101,3 +101,35 @@ def init():
     caddy.ensure(ws, plat)
     agent.install(ws)
     click.echo(f"Workspace ready at {ws.root}")
+
+
+@cli.command("serve-lan")
+@click.option("--off", is_flag=True, help="Go back to this machine only.")
+def serve_lan(off):
+    """Let other devices reach the sites (Linux server, Tailscale if present)."""
+    plat = detect()
+    if plat.name != "linux":
+        die("serve-lan is for Linux servers.")
+    cfg = load_config()
+    if off:
+        cfg.pop("lan_ip", None)
+    else:
+        ip = (out(["tailscale", "ip", "-4"]).split() or out(["hostname", "-I"]).split() or [None])[0]
+        if not ip:
+            die("Could not find this server's IP.")
+        cfg["lan_ip"] = ip
+    save_config(cfg)
+    plat.setup_dns(cfg)
+    if off:
+        click.echo("Sites are local only again.")
+        return
+    tld = cfg["tld"]
+    click.echo(f"Caddy already listens on all interfaces. *.{tld} now resolves to {ip} on this server.")
+    click.echo("Point other devices at this server for ." + tld + ":")
+    if which("tailscale"):
+        click.echo(f"  Tailscale admin > DNS > Add nameserver > Custom: {ip}, restrict to domain: {tld}")
+        click.echo("  That covers phones and tablets on the tailnet too.")
+    else:
+        click.echo(f"  Split DNS on your router or devices: send {tld} to {ip}")
+        click.echo(f"  dnsmasq line for a router: server=/{tld}/{ip}")
+    click.echo("Open port 80 and 53 in the firewall if one is on (e.g. `sudo ufw allow 80,53/tcp && sudo ufw allow 53/udp`).")
