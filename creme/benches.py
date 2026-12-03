@@ -1,0 +1,318 @@
+import json
+from pathlib import Path
+
+import click
+
+from . import caddy, procs
+from .base import cli
+from .config import Workspace, db_root_password
+from .platform import detect
+from .util import die, port_open, run, which
+
+FRAPPE_APPS = {
+    "erpnext", "hrms", "payments", "crm", "helpdesk", "insights", "lms", "builder",
+    "print_designer", "wiki", "drive", "gameplan", "raven", "webshop", "ecommerce_integrations",
+    "lending", "healthcare", "education", "non_profit", "hospitality",
+}
+
+
+def default_python(frappe_branch):
+    wanted = ["python3.14", "python3.13"] if frappe_branch in ("version-16", "develop") else [
+        "python3.11", "python3.12", "python3.10"]
+    return next((p for p in wanted if which(p)), None)
+
+
+def set_ports(ws, bench):
+    p = ws.ports(bench)
+    cwd = ws.bench_path(bench)
+    values = [
+        ("webserver_port", p["web"]),
+        ("socketio_port", p["socketio"]),
+        ("file_watcher_port", p["watcher"]),
+        ("redis_cache", f"redis://127.0.0.1:{p['redis_cache']}"),
+        ("redis_queue", f"redis://127.0.0.1:{p['redis_queue']}"),
+        ("redis_socketio", f"redis://127.0.0.1:{p['redis_queue']}"),
+    ]
+    for key, value in values:
+        flag = ["-p"] if isinstance(value, int) else []
+        run(["bench", "set-config", "-g", *flag, key, value], cwd=cwd)
+    run(["bench", "setup", "redis"], cwd=cwd)
+    run(["bench", "setup", "procfile"], cwd=cwd)
+
+
+def bench_has_app(ws, bench, app):
+    return (ws.bench_path(bench) / "apps" / app).is_dir()
+
+
+def pick_bench(ws, bench):
+    if bench:
+        ws.bench(bench)
+        return bench
+    if len(ws.benches) == 1:
+        return next(iter(ws.benches))
+    die("Pass --bench. Known: " + (", ".join(ws.benches) or "none, run `creme bench new` first"))
+
+
+def ensure_up(ws, bench, wait=False):
+    """Start what a bench needs. Returns True if it was already running."""
+    plat = detect()
+    if not port_open(3306):
+        plat.start_mariadb()
+    if not caddy.running():
+        caddy.ensure(ws, plat)
+    if procs.running(bench):
+        return True
+    procs.start_bench(ws, bench)
+    if wait:
+        from .util import wait_port
+        if not wait_port(ws.ports(bench)["web"]):
+            die(f"Bench {bench} did not come up. See `creme logs`.")
+    return False
+
+
+# ---- bench ---------------------------------------------------------------
+
+@cli.group()
+def bench():
+    """Manage benches."""
+
+
+@bench.command("new")
+@click.argument("name")
+@click.option("--frappe", "frappe_branch", required=True, help="Frappe branch, e.g. version-15")
+@click.option("--python", "python", help="Python binary, e.g. python3.11")
+@click.option("--index", type=int, help="Port block. Defaults to the next free one.")
+def bench_new(name, frappe_branch, python, index):
+    """Create a bench with its own port block."""
+    ws = Workspace()
+    if name in ws.benches:
+        die(f"Bench {name} already exists.")
+    used = {b["index"] for b in ws.benches.values()}
+    if index is None:
+        index = max(used) + 1 if used else ws.cfg.get("first_index", 0)
+    elif index in used:
+        die(f"Index {index} is taken.")
+    path = ws.bench_path(name)
+    if path.exists():
+        die(f"{path} already exists.")
+    ws.benches_dir.mkdir(parents=True, exist_ok=True)
+    python = python or default_python(frappe_branch)
+    cmd = ["bench", "init", path, "--frappe-branch", frappe_branch, "--skip-redis-config-generation"]
+    if python:
+        cmd += ["--python", python]
+    run(cmd, cwd=ws.benches_dir)
+    ws.benches[name] = {"frappe": frappe_branch, "index": index}
+    if python:
+        ws.benches[name]["python"] = python
+    ws.save()
+    set_ports(ws, name)
+    p = ws.ports(name)
+    click.echo(f"Bench {name} ready. web {p['web']}, socketio {p['socketio']}")
+
+
+@bench.command("list")
+def bench_list():
+    """List benches."""
+    ws = Workspace()
+    st = procs.statuses()
+    for name, b in ws.benches.items():
+        state = "running" if procs.running(name, st) else "stopped"
+        click.echo(f"{name:16} {b['frappe']:12} web {ws.ports(name)['web']}  {state}")
+
+
+# ---- site ----------------------------------------------------------------
+
+@cli.group()
+def site():
+    """Manage sites."""
+
+
+@site.command("add")
+@click.argument("name")
+@click.option("--bench", "bench_name")
+@click.option("--apps", default="", help="Comma separated, e.g. erpnext,experts")
+@click.option("--primary", help="App this site is the main site for. Defaults to the last app.")
+def site_add(name, bench_name, apps, primary):
+    """Create <name>.<tld> and install apps."""
+    from .apps import get_app
+
+    ws = Workspace()
+    full = ws.site_name(name)
+    if full in ws.sites:
+        die(f"{full} already exists.")
+    bench_name = pick_bench(ws, bench_name)
+    bp = ws.bench_path(bench_name)
+    app_list = [a.strip() for a in apps.split(",") if a.strip()]
+    for app in app_list:
+        if not bench_has_app(ws, bench_name, app):
+            get_app(ws, app, bench_name, None)
+    pw = db_root_password(ws.cfg)
+    admin_pw = str(ws.cfg.get("admin_password") or "admin")
+    cmd = ["bench", "new-site", full, "--db-root-password", pw, "--admin-password", admin_pw]
+    for app in app_list:
+        cmd += ["--install-app", app]
+    if not port_open(3306):
+        detect().start_mariadb()
+    run(cmd, cwd=bp, secret=[pw, admin_pw])
+    run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
+    run(["bench", "--site", full, "set-config", "host_name", f"http://{full}"], cwd=bp)
+    ws.sites[full] = {"bench": bench_name, "apps": app_list}
+    primary = primary or (app_list[-1] if app_list else None)
+    if primary:
+        ws.sites[full]["primary_for"] = primary
+    ws.save()
+    caddy.refresh(ws)
+    click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
+
+
+@site.command("drop")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Skip the question.")
+def site_drop(name, yes):
+    """Drop a site and its database."""
+    ws = Workspace()
+    full, s = ws.site(name)
+    if not yes:
+        click.confirm(f"Drop {full} and its database? This can't be undone", abort=True)
+    pw = db_root_password(ws.cfg)
+    run(["bench", "drop-site", full, "--db-root-password", pw, "--force"],
+        cwd=ws.bench_path(s["bench"]), secret=[pw])
+    del ws.sites[full]
+    ws.save()
+    caddy.refresh(ws)
+    click.echo(f"Dropped {full}")
+
+
+# ---- up / down / status / logs --------------------------------------------
+
+def target_benches(ws, target):
+    if target in (None, "all"):
+        return list(ws.benches)
+    if target in ws.benches:
+        return [target]
+    _, s = ws.site(target)
+    return [s["bench"]]
+
+
+@cli.command()
+@click.argument("target", required=False)
+def up(target):
+    """Start the benches behind a site, or all of them."""
+    ws = Workspace()
+    plat = detect()
+    if not port_open(3306):
+        plat.start_mariadb()
+    caddy.ensure(ws, plat)
+    st = procs.statuses()
+    for b in target_benches(ws, target):
+        if procs.running(b, st):
+            click.echo(f"{b}: already running")
+        else:
+            procs.start_bench(ws, b)
+            click.echo(f"{b}: started")
+    for name in sorted(ws.sites):
+        if ws.sites[name]["bench"] in target_benches(ws, target):
+            click.echo(f"  http://{name}")
+
+
+@cli.command()
+@click.argument("target", required=False)
+def down(target):
+    """Stop the benches behind a site, or all of them."""
+    ws = Workspace()
+    for b in target_benches(ws, target):
+        procs.stop_bench(b)
+        click.echo(f"{b}: stopped")
+
+
+@cli.command()
+def status():
+    """Show sites, benches and what is running."""
+    ws = Workspace()
+    st = procs.statuses()
+    click.echo(f"caddy {'up' if caddy.running() else 'down'}, mariadb {'up' if port_open(3306) else 'down'}")
+    if not ws.sites:
+        click.echo("No sites yet. `creme site add <name> --bench <bench> --apps ...`")
+    for name in sorted(ws.sites):
+        s = ws.sites[name]
+        state = "running" if procs.running(s["bench"], st) else "stopped"
+        click.echo(f"{name:28} {s['bench']:14} :{ws.ports(s['bench'])['web']:<6} {state:8} {','.join(s.get('apps', []))}")
+
+
+@cli.command()
+@click.argument("target")
+@click.option("-n", "--lines", default=100)
+@click.option("-f", "--follow", is_flag=True)
+def logs(target, lines, follow):
+    """Show bench logs for a site or bench."""
+    ws = Workspace()
+    b = target_benches(ws, target)[0]
+    cmd = ["pm2", "logs", procs.proc(b), "--lines", lines]
+    if not follow:
+        cmd.append("--nostream")
+    run(cmd, quiet=True, check=False)
+
+
+# ---- which ---------------------------------------------------------------
+
+def site_for(ws, bench, app):
+    names = ws.sites_on(bench)
+    for test in (
+        lambda s: app and s.get("primary_for") == app,
+        lambda s: app and app in s.get("apps", []),
+        lambda s: True,
+    ):
+        for n in names:
+            if test(ws.sites[n]):
+                return n
+    return None
+
+
+@cli.command("which")
+@click.option("--cwd", default=".", help="Folder to look up.")
+@click.option("--ensure-up", "start", is_flag=True, help="Start the bench if it is stopped.")
+@click.option("--json", "as_json", is_flag=True)
+@click.option("--quiet", is_flag=True, help="Print nothing outside the workspace.")
+def which_cmd(cwd, start, as_json, quiet):
+    """Map a folder to its app, site, bench and URL."""
+    ws = Workspace()
+    path = Path(cwd).expanduser().resolve()
+    try:
+        rel = path.relative_to(ws.benches_dir.resolve())
+    except ValueError:
+        if quiet:
+            return
+        die(f"{path} is not inside {ws.benches_dir}")
+    if not rel.parts or rel.parts[0] not in ws.benches:
+        if quiet:
+            return
+        die(f"{path} is not inside a registered bench")
+    bench_name = rel.parts[0]
+    app = rel.parts[2] if len(rel.parts) >= 3 and rel.parts[1] == "apps" else None
+    site_name = site_for(ws, bench_name, app)
+    state = "running" if procs.running(bench_name) else "stopped"
+    if start and state == "stopped":
+        ensure_up(ws, bench_name)
+        state = "starting"
+    info = {
+        "app": app,
+        "bench": bench_name,
+        "frappe": ws.benches[bench_name]["frappe"],
+        "web_port": ws.ports(bench_name)["web"],
+        "site": site_name,
+        "url": f"http://{site_name}" if site_name else None,
+        "state": state,
+        "other_sites": [n for n in ws.sites_on(bench_name) if n != site_name],
+    }
+    if as_json:
+        click.echo(json.dumps(info))
+        return
+    click.echo("creme workspace")
+    for k in ("app", "site", "url", "bench", "frappe", "web_port", "state"):
+        if info[k]:
+            click.echo(f"{k}: {info[k]}")
+    if info["other_sites"]:
+        click.echo("other sites on this bench: " + ", ".join(info["other_sites"]))
+    if not site_name:
+        click.echo(f"No site on this bench yet. `creme site add <name> --bench {bench_name} --apps ...`")
+
