@@ -1,5 +1,91 @@
 # creme
 
-Run many local Frappe sites at the same time, across one or more benches. Each site gets its own hostname, like `http://experts.creme`.
+Run many local Frappe sites at the same time, across one or more benches. Each site gets its own hostname, like `http://experts.creme`, so logins stay apart. One command starts everything.
 
-Work in progress.
+Works on macOS (Homebrew), Ubuntu (apt + systemd, desktop or headless) and Windows through WSL2.
+
+## Install
+
+```bash
+uv tool install git+https://github.com/dxb-aslam/creme-frappe
+# or
+pipx install git+https://github.com/dxb-aslam/creme-frappe
+```
+
+Then:
+
+```bash
+creme init
+```
+
+`init` asks for a TLD, a workspace folder and your GitHub org, then installs and sets up MariaDB, Redis, dnsmasq, Caddy and pm2. It is safe to run again. It ends with `creme doctor`.
+
+Your settings live in `~/.config/creme/config.yaml`:
+
+```yaml
+tld: creme
+workspace: ~/frappe-dev
+github_org: your-org      # where your Frappe apps live
+github_user: your-user
+admin_password: admin     # for new sites
+```
+
+The MariaDB root password goes in the macOS Keychain (service `creme-mariadb`), or in that file (mode 600) on Linux. `CREME_DB_ROOT_PASSWORD` also works.
+
+## Use
+
+```bash
+creme bench new v15-main --frappe version-15
+creme bench new v16-lab --frappe version-16
+creme site add experts --bench v15-main --apps erpnext,experts
+creme up                      # start everything
+creme open experts            # browser, logged in as Administrator
+creme login experts --role "Projects User" --side
+```
+
+| Command | Does |
+|---|---|
+| `creme init` | Install and configure everything. Safe to rerun. |
+| `creme doctor` | Check DNS, ports, Caddy, MariaDB, Redis, the browser opener. Prints a fix for each failure. |
+| `creme bench new <name> --frappe <branch> [--python X] [--index N]` | New bench with its own port block |
+| `creme bench list` | Benches and their state |
+| `creme site add <name> --bench <b> --apps a,b` | New site `<name>.<tld>`, developer mode on |
+| `creme site drop <name>` | Drop a site (asks first) |
+| `creme up [site\|bench\|all]` / `down` | Start / stop benches |
+| `creme status` | Sites, benches, what runs |
+| `creme logs <site> [-f]` | Bench logs |
+| `creme which --cwd <path> [--ensure-up]` | Folder to app, site, bench, URL |
+| `creme open <site>` | Open logged in as Administrator |
+| `creme login <site> --as <email or name> [--side]` | Open logged in as a user |
+| `creme login <site> --role "<Role>" [--side]` | Same, picked by role. Several matches: lists them, exits 2. |
+| `creme users <site> [--role X]` | Enabled users |
+| `creme user add <site> --email x --role "R"` | Test user |
+| `creme app new <app> --bench <b>` | New app, private repo in your org, pushed |
+| `creme app get <app> --bench <b> [--branch]` | Clone, or a git worktree if another bench has it |
+| `creme app status [--fetch]` | Branch, ahead/behind, changes for every app |
+| `creme serve-lan [--off]` | Linux server: let other devices reach the sites |
+
+`--side` opens `<user>.<site>`, for example `john.experts.creme`. It is the same site, with its own cookies, so you can be Administrator in one tab and another user in the next.
+
+Logins are logged to `<workspace>/logs/logins.log`.
+
+## How it works
+
+- `<workspace>/creme.yaml` lists benches and sites. It is the only source of truth.
+- Bench `i` uses web `8000+i`, socketio `9000+i`, redis cache `13000+i`, redis queue `11000+i`, file watcher `6787+i`.
+- dnsmasq answers `*.<tld>` with 127.0.0.1. Caddy on port 80 sends each host to its bench. `<workspace>/Caddyfile` is generated on every change.
+- pm2 runs `bench start` for each bench in the background.
+- Login makes a session in the site and opens `/app?sid=...`. No passwords are typed.
+
+Platform notes:
+
+- **Ubuntu**: dnsmasq listens on 127.0.0.1:5353 and systemd-resolved sends `~<tld>` to it. Change the port with `dns_port` in the config. Caddy runs as the packaged systemd service, as your user, on the workspace Caddyfile. On a headless server `open` and `login` print the URL.
+- **WSL2**: keep the workspace in the Linux home. `init` turns on systemd in `/etc/wsl.conf` and prints the one-time PowerShell command for Windows DNS. If that doesn't work it falls back to the Windows hosts file. Mirrored networking is recommended.
+
+## Coding agent
+
+`creme init` also writes `<workspace>/CLAUDE.md` with the workspace rules, adds a session start hook that runs `creme which --cwd "$PWD" --ensure-up --quiet`, and installs a `creme` skill that maps plain requests ("open the site", "login as a project user", "side by side") to commands.
+
+## License
+
+Apache-2.0
