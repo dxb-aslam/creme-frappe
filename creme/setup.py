@@ -4,7 +4,7 @@ import urllib.request
 
 import click
 
-from . import caddy
+from . import agent, caddy
 from .base import cli
 from .config import CONFIG_FILE, KEYCHAIN_SERVICE, Workspace, db_root_password, load_config, save_config
 from .platform import detect
@@ -99,4 +99,5 @@ def init():
     plat.setup_dns(cfg)
     plat.setup_caddy(ws)
     caddy.ensure(ws, plat)
+    agent.install(ws)
     click.echo(f"Workspace ready at {ws.root}")
