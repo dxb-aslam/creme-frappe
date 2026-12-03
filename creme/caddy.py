@@ -1,3 +1,5 @@
+import time
+
 from .util import http_head, run
 
 ADMIN = "localhost:2019"
@@ -35,6 +37,10 @@ def ensure(ws, plat):
         run(["caddy", "reload", "--config", ws.caddyfile, "--adapter", "caddyfile", "--address", ADMIN], capture=True)
     else:
         plat.start_caddy(ws)
+        for _ in range(20):
+            if running():
+                break
+            time.sleep(0.5)
 
 
 def refresh(ws):

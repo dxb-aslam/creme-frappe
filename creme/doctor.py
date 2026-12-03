@@ -42,8 +42,11 @@ def checks(ws, plat):
     yield "Caddy", caddy.running(), "admin API on localhost:2019", "creme up"
     headers = http_head("http://127.0.0.1:80/")
     server = (headers.get("Server") if headers else None) or "nothing"
-    yield "Port 80", "Caddy" in server, f"answered by {server}", (
-        "Something else holds port 80. Stop it, then `creme up`." if headers else "creme up")
+    if ws.sites or headers:
+        yield "Port 80", "Caddy" in server, f"answered by {server}", (
+            "Something else holds port 80. Stop it, then `creme up`." if headers else "creme up")
+    else:
+        yield "Port 80", True, "free (Caddy listens once there is a site)", ""
 
     st = procs.statuses()
     for b in ws.benches:
