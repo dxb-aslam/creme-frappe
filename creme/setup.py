@@ -1,0 +1,102 @@
+import re
+import sys
+import urllib.request
+
+import click
+
+from . import caddy
+from .base import cli
+from .config import CONFIG_FILE, KEYCHAIN_SERVICE, Workspace, db_root_password, load_config, save_config
+from .platform import detect
+from .util import die, out, run, which
+
+IANA_TLDS = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
+
+
+def check_tld(tld):
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,30}", tld):
+        die(f"Bad TLD: {tld}")
+    try:
+        text = urllib.request.urlopen(IANA_TLDS, timeout=10).read().decode()
+    except OSError:
+        click.echo("Could not fetch the IANA TLD list. Skipping the check.")
+        return
+    if tld.upper() in text.split():
+        die(f".{tld} is a real TLD. Pick another one.")
+
+
+def ensure_bench_cli():
+    if which("bench"):
+        return
+    if which("uv"):
+        run(["uv", "tool", "install", "frappe-bench"])
+    elif which("pipx"):
+        run(["pipx", "install", "frappe-bench"])
+    else:
+        die("Install uv or pipx, then run `creme init` again.")
+
+
+def mariadb_login_ok(pw):
+    client = which("mariadb") or which("mysql")
+    if not client:
+        return False
+    r = run([client, "-uroot", "-hlocalhost", "-e", "select 1"], capture=True, check=False, env={"MYSQL_PWD": pw})
+    return r.returncode == 0
+
+
+def ensure_db_password(cfg, plat):
+    pw = db_root_password(cfg, required=False)
+    if pw and mariadb_login_ok(pw):
+        return
+    if not pw:
+        pw = click.prompt("MariaDB root password to use", hide_input=True, confirmation_prompt=True)
+    if not mariadb_login_ok(pw):
+        if not click.confirm("MariaDB root does not accept that password. Set it as the root password now?"):
+            die("Set the MariaDB root password, then run `creme init` again.")
+        quoted = pw.replace("\\", "\\\\").replace("'", "\\'")
+        sql = (
+            "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password "
+            f"USING PASSWORD('{quoted}') OR unix_socket;\nFLUSH PRIVILEGES;\n"
+        )
+        run(plat.mariadb_admin_cmd(), input=sql, capture=True)
+        if not mariadb_login_ok(pw):
+            die("Still can't log in to MariaDB as root. Check it by hand.")
+    if sys.platform == "darwin":
+        run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", "root", "-w", pw],
+            capture=True, secret=[pw])
+        cfg.pop("mariadb_root_password", None)
+    else:
+        cfg["mariadb_root_password"] = pw
+    save_config(cfg)
+
+
+@cli.command()
+def init():
+    """Install and configure MariaDB, Redis, dnsmasq, Caddy and pm2. Safe to rerun."""
+    plat = detect()
+    first = not CONFIG_FILE.exists()
+    cfg = load_config()
+    if first:
+        cfg["tld"] = click.prompt("TLD for local sites", default=cfg["tld"])
+        cfg["workspace"] = click.prompt("Workspace folder", default=cfg["workspace"])
+        cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
+        cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
+    check_tld(cfg["tld"])
+    save_config(cfg)
+
+    plat.check_system(cfg)
+    plat.install_deps()
+    ensure_bench_cli()
+    plat.setup_mariadb()
+    ensure_db_password(cfg, plat)
+
+    ws = Workspace(cfg)
+    for d in (ws.root, ws.benches_dir, ws.logs):
+        d.mkdir(parents=True, exist_ok=True)
+    if not ws.registry_file.exists():
+        ws.save()
+
+    plat.setup_dns(cfg)
+    plat.setup_caddy(ws)
+    caddy.ensure(ws, plat)
+    click.echo(f"Workspace ready at {ws.root}")
