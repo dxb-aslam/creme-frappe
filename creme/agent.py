@@ -1,12 +1,20 @@
 """Workspace notes, session hook and skill for the coding agent."""
 import json
+import shutil
+import sys
 from importlib import resources
 from pathlib import Path
 from string import Template
 
 import click
 
-HOOK_COMMAND = 'creme which --cwd "$PWD" --ensure-up --quiet'
+
+
+def hook_command():
+    # Full path: the agent runs hooks with its own PATH, which may not include ~/.local/bin.
+    creme = shutil.which("creme") or str(Path(sys.argv[0]).resolve())
+    return f'"{creme}" which --cwd "$PWD" --ensure-up --quiet'
+
 NO_ATTRIBUTION = {"includeCoAuthoredBy": False, "attribution": {"commit": "", "pr": ""}}
 
 
@@ -31,10 +39,10 @@ def add_hook(settings):
     entries = settings.setdefault("hooks", {}).setdefault("SessionStart", [])
     for entry in entries:
         for h in entry.get("hooks", []):
-            if h.get("command", "").startswith("creme which"):
-                h["command"] = HOOK_COMMAND
+            if " which --cwd" in h.get("command", "") and "creme" in h.get("command", ""):
+                h["command"] = hook_command()
                 return
-    entries.append({"hooks": [{"type": "command", "command": HOOK_COMMAND}]})
+    entries.append({"hooks": [{"type": "command", "command": hook_command()}]})
 
 
 def install(ws):

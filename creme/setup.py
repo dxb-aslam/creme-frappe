@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 import urllib.request
@@ -82,6 +83,8 @@ def init():
         cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
         cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
     check_tld(cfg["tld"])
+    # Hooks and the desktop app start creme with a short PATH; keep this one for later runs.
+    cfg["path"] = os.environ.get("PATH", "")
     save_config(cfg)
 
     plat.check_system(cfg)
