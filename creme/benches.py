@@ -37,7 +37,7 @@ def set_ports(ws, bench):
         flag = ["-p"] if isinstance(value, int) else []
         run(["bench", "set-config", "-g", *flag, key, value], cwd=cwd)
     run(["bench", "setup", "redis"], cwd=cwd)
-    run(["bench", "setup", "procfile"], cwd=cwd)
+    run(["bench", "setup", "procfile"], cwd=cwd, input="y\n")
 
 
 def bench_has_app(ws, bench, app):
