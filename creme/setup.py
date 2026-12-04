@@ -78,7 +78,6 @@ def init():
     first = not CONFIG_FILE.exists()
     cfg = load_config()
     if first:
-        cfg["tld"] = click.prompt("TLD for local sites", default=cfg["tld"])
         cfg["workspace"] = click.prompt("Workspace folder", default=cfg["workspace"])
         cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
         cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
