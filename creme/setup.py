@@ -101,7 +101,8 @@ def github_orgs(cfg):
 @click.option("--attribution/--no-attribution", "attribution", default=None,
               help="Leave Claude Code's Co-Authored-By lines on, or turn them off in ~/.claude/settings.json.")
 @click.option("--yes", is_flag=True, help="Ask nothing. Use the flags and the defaults.")
-def init(workspace, github_user, orgs, attribution, yes):
+@click.option("--print-sudo", is_flag=True, help="Print the commands init needs sudo for, and change nothing.")
+def init(workspace, github_user, orgs, attribution, yes, print_sudo):
     """Install and configure MariaDB, Redis, dnsmasq, Caddy and pm2. Safe to rerun."""
     plat = detect()
     first = not CONFIG_FILE.exists()
@@ -121,6 +122,10 @@ def init(workspace, github_user, orgs, attribution, yes):
         first_org = ask("GitHub org for your Frappe apps", cfg["github_user"], orgs[0] if orgs else None)
         cfg["github_org"] = first_org
         cfg["github_orgs"] = list(dict.fromkeys([first_org, *orgs[1:]]))
+    if print_sudo:
+        lines = plat.sudo_commands(cfg, Workspace(cfg))
+        click.echo("\n".join(lines) if lines else "Nothing left that needs sudo.")
+        return
     ensure_git_identity(ask=not yes)
     if attribution is not None:
         cfg["agent_no_attribution"] = not attribution
