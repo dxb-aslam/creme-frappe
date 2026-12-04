@@ -113,6 +113,20 @@ def app_get(name, bench_name, branch):
     get_app(ws, name, pick_bench(ws, bench_name), branch)
 
 
+def repo_state(path, fetch=False):
+    """Branch, ahead/behind its upstream (None without one), changed files and origin of a clone."""
+    if fetch:
+        run(["git", "-C", path, "fetch", "-q"], check=False, capture=True)
+    counts = out(["git", "-C", path, "rev-list", "--left-right", "--count", "HEAD...@{u}"]).split()
+    return {
+        "branch": out(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"]),
+        "ahead": int(counts[0]) if len(counts) == 2 else None,
+        "behind": int(counts[1]) if len(counts) == 2 else None,
+        "changed": len(out(["git", "-C", path, "status", "--porcelain"]).splitlines()),
+        "origin": out(["git", "-C", path, "remote", "get-url", "origin"]) or None,
+    }
+
+
 @app.command("status")
 @click.option("--fetch", is_flag=True, help="git fetch first.")
 def app_status(fetch):
@@ -124,10 +138,7 @@ def app_status(fetch):
         if not apps_dir.is_dir():
             continue
         for path in sorted(p for p in apps_dir.iterdir() if (p / ".git").exists()):
-            if fetch:
-                run(["git", "-C", path, "fetch", "-q"], check=False, capture=True)
-            branch = out(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"])
-            counts = out(["git", "-C", path, "rev-list", "--left-right", "--count", "HEAD...@{u}"]).split()
-            ahead, behind = counts if len(counts) == 2 else ("-", "-")
-            changed = len(out(["git", "-C", path, "status", "--porcelain"]).splitlines())
-            click.echo(f"{b:14} {path.name:22} {branch:24} {ahead:>5} {behind:>6} {changed:>7}")
+            st = repo_state(path, fetch)
+            ahead = "-" if st["ahead"] is None else st["ahead"]
+            behind = "-" if st["behind"] is None else st["behind"]
+            click.echo(f"{b:14} {path.name:22} {st['branch']:24} {ahead:>5} {behind:>6} {st['changed']:>7}")
