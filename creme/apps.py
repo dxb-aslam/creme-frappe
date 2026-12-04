@@ -29,6 +29,18 @@ def install_into_bench(ws, bench, app):
     run(["bench", "build", "--app", app], cwd=bp)
 
 
+def repo_owner(ws, app):
+    """The first of the user and orgs that has a repo named app."""
+    from .setup import github_orgs
+    names = github_orgs(ws.cfg) or die("Set github_org in ~/.config/creme/config.yaml")
+    user = ws.cfg.get("github_user")
+    owners = [n for n in names if n != user] + [n for n in names if n == user]
+    for owner in owners:
+        if out(["gh", "repo", "view", f"{owner}/{app}", "--json", "name"]):
+            return owner
+    return ws.cfg.get("github_org") or owners[0]
+
+
 def get_app(ws, app, bench, branch):
     bp = ws.bench_path(bench)
     dest = bp / "apps" / app
@@ -50,8 +62,8 @@ def get_app(ws, app, bench, branch):
         url = f"https://github.com/frappe/{app}"
         branch = branch or ws.benches[bench]["frappe"]
     else:
-        org = ws.cfg.get("github_org") or die("Set github_org in ~/.config/creme/config.yaml")
-        url = f"git@github.com:{org}/{app}.git"
+        owner = repo_owner(ws, app)
+        url = f"git@github.com:{owner}/{app}.git"
     cmd = ["bench", "get-app", url]
     if branch:
         cmd += ["--branch", branch]

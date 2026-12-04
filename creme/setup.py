@@ -72,29 +72,60 @@ def ensure_db_password(cfg, plat):
     save_config(cfg)
 
 
-def ensure_git_identity():
+def ensure_git_identity(ask=True):
     """Commits go out under the user's own name. Ask only when git has none."""
     for key, label, field in (("user.name", "Your name for git commits", ".name"),
                               ("user.email", "Your email for git commits", ".email")):
         if out(["git", "config", key]):
             continue
-        value = click.prompt(label, default=out(["gh", "api", "user", "-q", field]) or None)
+        guess = out(["gh", "api", "user", "-q", field]) or None
+        if not ask:
+            if not guess:
+                die(f"git has no {key}. Set it with `git config --global {key} ...`, then run init again.")
+            value = guess
+        else:
+            value = click.prompt(label, default=guess)
         run(["git", "config", "--global", key, value])
 
 
+def github_orgs(cfg):
+    """The GitHub user and every org whose repos hold the user's Frappe apps, no repeats."""
+    names = [cfg.get("github_user"), cfg.get("github_org"), *(cfg.get("github_orgs") or [])]
+    return list(dict.fromkeys(n for n in names if n))
+
+
 @cli.command()
-def init():
+@click.option("--workspace", help="Workspace folder. Default: creme in the current folder.")
+@click.option("--github-user", help="Your GitHub login.")
+@click.option("--github-org", "orgs", multiple=True, help="GitHub org with your Frappe apps. Repeat or comma separate.")
+@click.option("--attribution/--no-attribution", "attribution", default=None,
+              help="Leave Claude Code's Co-Authored-By lines on, or turn them off in ~/.claude/settings.json.")
+@click.option("--yes", is_flag=True, help="Ask nothing. Use the flags and the defaults.")
+def init(workspace, github_user, orgs, attribution, yes):
     """Install and configure MariaDB, Redis, dnsmasq, Caddy and pm2. Safe to rerun."""
     plat = detect()
     first = not CONFIG_FILE.exists()
     cfg = load_config()
-    if first:
-        cfg["workspace"] = click.prompt("Workspace folder", default=str(Path.cwd() / "creme"))
-        cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
-        cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
-    ensure_git_identity()
-    if "agent_no_attribution" not in cfg:
-        cfg["agent_no_attribution"] = click.confirm(
+    orgs = [o.strip() for o in ",".join(orgs).split(",") if o.strip()]
+
+    def ask(text, default, given):
+        if given:
+            return given
+        return default if yes else click.prompt(text, default=default)
+
+    if first or workspace:
+        cfg["workspace"] = ask("Workspace folder", str(Path.cwd() / "creme"), workspace)
+    if first or github_user:
+        cfg["github_user"] = ask("GitHub user", out(["gh", "api", "user", "-q", ".login"]) or "", github_user)
+    if first or orgs:
+        first_org = ask("GitHub org for your Frappe apps", cfg["github_user"], orgs[0] if orgs else None)
+        cfg["github_org"] = first_org
+        cfg["github_orgs"] = list(dict.fromkeys([first_org, *orgs[1:]]))
+    ensure_git_identity(ask=not yes)
+    if attribution is not None:
+        cfg["agent_no_attribution"] = not attribution
+    elif "agent_no_attribution" not in cfg:
+        cfg["agent_no_attribution"] = yes or click.confirm(
             "Turn off Claude Code's Co-Authored-By lines and PR footers in all your projects "
             "(~/.claude/settings.json)?", default=True)
     check_tld(cfg["tld"])
