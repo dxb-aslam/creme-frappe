@@ -40,6 +40,8 @@ logs/                       process logs, logins.log
 | New app | `creme app new <app> --bench <bench>` |
 | Get app | `creme app get <app> --bench <bench> [--branch x]` |
 | App repos state | `creme app status` |
+| Save benches and sites to GitHub | `creme export` (after `site add` or `site drop`) |
+| Bring benches, apps and sites back | `creme setup scan --json --fetch`, then `creme setup apply --plan <file>` |
 | Health check | `creme doctor` |
 
 ## Git and GitHub
