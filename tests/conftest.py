@@ -5,11 +5,13 @@ import pytest
 from creme import agent, config, doctor, setup
 
 
-@pytest.fixture
-def env(tmp_path, monkeypatch):
-    """A throwaway home, creme config and workspace. Nothing outside tmp_path is touched."""
+@pytest.fixture(autouse=True)
+def isolated_git(tmp_path, monkeypatch):
+    """Every test gets its own home and git config, and a git identity.
+
+    CI runners have no git identity, and a developer's own config must not leak in.
+    """
     home = tmp_path / "home"
-    cfg_dir = tmp_path / "cfg"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
@@ -17,6 +19,12 @@ def env(tmp_path, monkeypatch):
     for k, v in {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@example.com",
                  "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@example.com"}.items():
         monkeypatch.setenv(k, v)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    """A throwaway creme config and workspace. Nothing outside tmp_path is touched."""
+    cfg_dir = tmp_path / "cfg"
     for mod in (config, agent, doctor):
         monkeypatch.setattr(mod, "CONFIG_DIR", cfg_dir, raising=False)
     for mod in (config, setup):
