@@ -283,6 +283,14 @@ def site_for(ws, bench, app):
 def which_cmd(cwd, start, as_json, quiet):
     """Map a folder to its app, site, bench and URL."""
     ws = Workspace()
+    if quiet:
+        # This is the session start hook: bring the agent rules up to date after a creme update.
+        from .agent import sync_rules
+        try:
+            if (ws.root / "CLAUDE.md").exists():
+                sync_rules(ws)
+        except OSError:
+            pass
     path = Path(cwd).expanduser().resolve()
     try:
         rel = path.relative_to(ws.benches_dir.resolve())

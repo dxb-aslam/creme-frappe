@@ -1,5 +1,6 @@
 import click
 
+from .agent import install_git_hook
 from .base import cli
 from .benches import FRAPPE_APPS, pick_bench
 from .config import Workspace
@@ -42,6 +43,7 @@ def get_app(ws, app, bench, branch):
             run(["git", "-C", src, "worktree", "add", "-b", f"{branch}-{bench}", dest, branch])
         else:
             run(["git", "-C", src, "worktree", "add", dest, branch])
+        install_git_hook(dest)
         install_into_bench(ws, bench, app)
         return
     if app in FRAPPE_APPS:
@@ -54,6 +56,7 @@ def get_app(ws, app, bench, branch):
     if branch:
         cmd += ["--branch", branch]
     run(cmd, cwd=bp)
+    install_git_hook(dest)
 
 
 @cli.group()
@@ -83,6 +86,7 @@ def app_new(name, bench_name):
     if not out(["git", "-C", path, "rev-parse", "HEAD"]):
         run(["git", "-C", path, "add", "-A"])
         run(["git", "-C", path, "commit", "-qm", "Initialize app"])
+    install_git_hook(path)
     run(["gh", "repo", "create", repo, "--private", "--source", path, "--remote", "origin", "--push"])
     click.echo(f"{name} created in {bench_name} and pushed to github.com/{repo}")
 
