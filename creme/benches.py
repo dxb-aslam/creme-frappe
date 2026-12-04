@@ -169,6 +169,8 @@ def site_add(name, bench_name, apps, primary):
         ws.sites[full]["primary_for"] = primary
     ws.save()
     caddy.refresh(ws)
+    from .manifest import auto_export
+    auto_export(ws)
     click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
 
 
@@ -187,6 +189,8 @@ def site_drop(name, yes):
     del ws.sites[full]
     ws.save()
     caddy.refresh(ws)
+    from .manifest import auto_export
+    auto_export(ws)
     click.echo(f"Dropped {full}")
 
 
