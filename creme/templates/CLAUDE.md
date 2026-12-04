@@ -1,6 +1,6 @@
 # Frappe dev workspace
 
-This folder is run by `creme`. `creme init` rewrites this file, so edit the template in the creme repo instead.
+This folder is run by `creme`. creme rewrites this file when it is updated, so edit the template in the creme repo instead. Put your own notes in `CLAUDE.local.md`.
 
 Each site has its own hostname: `http://<name>.$tld`. `creme.yaml` lists benches and sites and is the only source of truth. `Caddyfile` is generated from it.
 

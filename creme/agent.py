@@ -1,5 +1,7 @@
 """Workspace notes, session hook and skill for the coding agent."""
+import hashlib
 import json
+import re
 import shutil
 import sys
 from importlib import resources
@@ -8,7 +10,8 @@ from string import Template
 
 import click
 
-from .config import CONFIG_DIR
+from .base import cli
+from .config import CONFIG_DIR, Workspace
 from .util import out
 
 
@@ -68,6 +71,49 @@ def install_git_hook(repo):
     return state
 
 
+STAMP = re.compile(r"\n\n<!-- creme rules ([0-9a-f]{12}) -->\n\Z")
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def stamped(body):
+    body = body.rstrip("\n")
+    return f"{body}\n\n<!-- creme rules {digest(body)} -->\n"
+
+
+def write_managed(path, body):
+    """Write a rules file creme owns. Returns current, updated or edited.
+
+    A file whose text no longer matches its own stamp was edited by hand: leave it
+    and put the new version next to it as <name>.new.
+    """
+    new = stamped(body)
+    cur = path.read_text() if path.exists() else None
+    if cur == new:
+        return "current"
+    m = STAMP.search(cur or "")
+    if m and digest(cur[:m.start()]) != m.group(1):
+        path.with_name(path.name + ".new").write_text(new)
+        return "edited"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(new)
+    return "updated"
+
+
+def rules_files(ws):
+    return {
+        ws.root / "CLAUDE.md": template("CLAUDE.md", ws),
+        Path.home() / ".claude/skills/creme/SKILL.md": template("SKILL.md", ws),
+    }
+
+
+def sync_rules(ws):
+    """Rewrite CLAUDE.md and the skill when creme's templates changed. Returns {path: state}."""
+    return {path: write_managed(path, body) for path, body in rules_files(ws).items()}
+
+
 def read_json(path):
     try:
         return json.loads(path.read_text())
@@ -90,8 +136,10 @@ def add_hook(settings):
     entries.append({"hooks": [{"type": "command", "command": hook_command()}]})
 
 
-def install(ws):
-    (ws.root / "CLAUDE.md").write_text(template("CLAUDE.md", ws))
+def install(ws, style=False):
+    for path, state in sync_rules(ws).items():
+        if state == "edited":
+            click.echo(f"{path} was edited by hand. The new version is in {path.name}.new")
 
     local = ws.root / ".claude/settings.json"
     write_json(local, {**read_json(local), **NO_ATTRIBUTION})
@@ -106,15 +154,24 @@ def install(ws):
         settings.update(NO_ATTRIBUTION)
     write_json(user, settings)
 
-    style = CONFIG_DIR / "commit-style.md"
-    if not style.exists():
-        style.parent.mkdir(parents=True, exist_ok=True)
-        style.write_text(template("commit-style.md", ws))
+    path = CONFIG_DIR / "commit-style.md"
+    if style or not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(template("commit-style.md", ws))
 
-    skill = Path.home() / ".claude/skills/creme/SKILL.md"
-    skill.parent.mkdir(parents=True, exist_ok=True)
-    skill.write_text(template("SKILL.md", ws))
     for repo in app_repos(ws):
         if install_git_hook(repo) == "foreign":
             click.echo(f"{repo.name} has its own commit-msg hook. Left it alone.")
     click.echo(f"Installed {ws.root / 'CLAUDE.md'}, session hook, skill and commit-msg hooks")
+
+
+@cli.group()
+def agent():
+    """Rules and hooks for the coding agent."""
+
+
+@agent.command("sync")
+@click.option("--style", is_flag=True, help="Also replace ~/.config/creme/commit-style.md with creme's.")
+def agent_sync(style):
+    """Rewrite CLAUDE.md, the skill, settings and commit-msg hooks from this creme."""
+    install(Workspace(), style=style)
