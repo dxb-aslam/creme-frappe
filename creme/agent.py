@@ -83,23 +83,35 @@ def stamped(body):
     return f"{body}\n\n<!-- creme rules {digest(body)} -->\n"
 
 
+def managed_state(path, body):
+    """current, missing, stale (older creme) or edited (changed by hand)."""
+    if not path.exists():
+        return "missing"
+    cur = path.read_text()
+    if cur == stamped(body):
+        return "current"
+    m = STAMP.search(cur)
+    return "edited" if m and digest(cur[:m.start()]) != m.group(1) else "stale"
+
+
 def write_managed(path, body):
-    """Write a rules file creme owns. Returns current, updated or edited.
+    """Write a rules file creme owns. Returns its state before.
 
     A file whose text no longer matches its own stamp was edited by hand: leave it
     and put the new version next to it as <name>.new.
     """
-    new = stamped(body)
-    cur = path.read_text() if path.exists() else None
-    if cur == new:
-        return "current"
-    m = STAMP.search(cur or "")
-    if m and digest(cur[:m.start()]) != m.group(1):
-        path.with_name(path.name + ".new").write_text(new)
-        return "edited"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(new)
-    return "updated"
+    state = managed_state(path, body)
+    if state == "edited":
+        path.with_name(path.name + ".new").write_text(stamped(body))
+    elif state != "current":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(stamped(body))
+    return state
+
+
+def attribution_off(path):
+    s = read_json(path)
+    return s.get("includeCoAuthoredBy") is False and s.get("attribution") == NO_ATTRIBUTION["attribution"]
 
 
 def rules_files(ws):
