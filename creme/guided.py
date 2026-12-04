@@ -127,11 +127,16 @@ def scan(ws, fetch=False, show_all=False, manifest=None):
         remote = [a for a in remote if not a["archived"] and not a["fork"]]
     local = local_apps(ws, fetch)
     remote_names = {a["name"] for a in remote}
+    if manifest is None:
+        from .manifest import load
+        manifest = load(ws)
+    found_manifest = bool(manifest)
     manifest = manifest or {}
+    branches = {key.split("/", 1)[1]: a.get("branch") for key, a in (manifest.get("apps") or {}).items() if "/" in key}
     on_disk = disk_benches(ws)
 
     benches = []
-    for name, b in {**manifest.get("benches", {}), **ws.benches}.items():
+    for name, b in {**(manifest.get("benches") or {}), **ws.benches}.items():
         state = "registered" if name in ws.benches else "manifest"
         benches.append({"id": f"bench:{name}", "name": name, "frappe": b.get("frappe"),
                         "python": b.get("python"), "state": state, "on_disk": name in on_disk})
@@ -140,7 +145,7 @@ def scan(ws, fetch=False, show_all=False, manifest=None):
     for a in remote:
         clones = [{k: c[k] for k in ("bench", "branch", "ahead", "behind", "changed")}
                   for c in local if c["name"] == a["name"]]
-        apps.append({"id": f"app:{a['name']}", **a, "local": clones})
+        apps.append({"id": f"app:{a['name']}", **a, "branch": branches.get(a["name"]), "local": clones})
 
     local_only = []
     for c in local:
@@ -166,12 +171,13 @@ def scan(ws, fetch=False, show_all=False, manifest=None):
                                    "bench": bench, "detail": "on disk, not in creme.yaml"})
 
     sites = []
-    for name, s in {**manifest.get("sites", {}), **ws.sites}.items():
+    for name, s in {**(manifest.get("sites") or {}), **ws.sites}.items():
         sites.append({"id": f"site:{name}", "name": name, "bench": s.get("bench"), "apps": s.get("apps", []),
                       "primary_for": s.get("primary_for"),
                       "state": "registered" if name in ws.sites else "manifest"})
 
-    return {"owners": owners, "unreadable_owners": failed, "fetched": fetch, "benches": benches,
+    return {"owners": owners, "unreadable_owners": failed, "fetched": fetch, "manifest": found_manifest,
+            "benches": benches,
             "apps": apps, "local_only": local_only, "sites": sites}
 
 
@@ -193,6 +199,8 @@ def print_scan(result):
 
     if result["unreadable_owners"]:
         click.echo("Could not list repos of: " + ", ".join(result["unreadable_owners"]) + " (check `gh auth status`)")
+    if not result["manifest"]:
+        click.echo("No manifest repo found, so sites come from creme.yaml only. `creme export` makes one.")
     if not result["fetched"]:
         click.echo("Ahead and behind are as of the last git fetch. Add --fetch for fresh numbers.")
     click.echo("\nBenches")
@@ -248,7 +256,7 @@ def guided(ws, fetch):
         if kind == "bench" and item["state"] == "manifest":
             plan["benches"].append({"name": item["name"], "frappe": item["frappe"], "python": item.get("python")})
         elif kind == "app" and not item["local"]:
-            plan["apps"].append({"name": item["name"], "bench": None, "branch": None, "frappe": item["frappe"]})
+            plan["apps"].append({"name": item["name"], "bench": None, "branch": item.get("branch"), "frappe": item["frappe"]})
         elif kind == "site" and item["state"] == "manifest":
             plan["sites"].append({k: item[k] for k in ("name", "bench", "apps", "primary_for")})
         elif kind.startswith("local"):
