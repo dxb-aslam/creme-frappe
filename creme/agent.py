@@ -8,6 +8,7 @@ from string import Template
 
 import click
 
+from .config import CONFIG_DIR
 
 
 def hook_command():
@@ -57,6 +58,11 @@ def install(ws):
     settings = read_json(user)
     add_hook(settings)
     write_json(user, settings)
+
+    style = CONFIG_DIR / "commit-style.md"
+    if not style.exists():
+        style.parent.mkdir(parents=True, exist_ok=True)
+        style.write_text(template("commit-style.md", ws))
 
     skill = Path.home() / ".claude/skills/creme/SKILL.md"
     skill.parent.mkdir(parents=True, exist_ok=True)

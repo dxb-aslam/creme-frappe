@@ -46,8 +46,8 @@ logs/                       process logs, logins.log
 
 These apply to every commit, push, PR, issue and code comment.
 
-- Never mention Claude, Anthropic, AI or "generated". No Co-Authored-By trailers, no "Generated with" lines, no emoji.
-- Use the existing git identity. Don't change git config.
+- Everything is written as me. Use my git `user.name` and `user.email` as they are, and don't change git config.
+- Never name Claude, Anthropic, an AI, an agent or a tool, and never say "generated". No Co-Authored-By lines, no "Generated with" lines, no emoji.
 - Write commits like me. Read `~/.config/creme/commit-style.md` before the first commit in a session and follow it.
 - Small commits, one change each. Commit when a piece of work is done and working, then push to the current branch.
 - Never force push. Never push to `main`, `master`, `develop` or `version-*` of a `$github_org` app unless I say so. Use a short branch name for new work.
