@@ -9,6 +9,7 @@ from string import Template
 import click
 
 from .config import CONFIG_DIR
+from .util import out
 
 
 def hook_command():
@@ -22,6 +23,49 @@ NO_ATTRIBUTION = {"includeCoAuthoredBy": False, "attribution": {"commit": "", "p
 def template(name, ws):
     text = resources.files("creme").joinpath("templates", name).read_text()
     return Template(text).safe_substitute(tld=ws.tld, github_org=ws.cfg.get("github_org") or "your org")
+
+
+HOOK_MARK = "# creme commit-msg hook"
+
+
+def app_repos(ws):
+    if not ws.benches_dir.is_dir():
+        return
+    for apps in sorted(ws.benches_dir.glob("*/apps")):
+        for path in sorted(apps.iterdir()):
+            if (path / ".git").exists():
+                yield path
+
+
+def hook_path(repo):
+    rel = out(["git", "-C", repo, "rev-parse", "--git-path", "hooks"])
+    if not rel or out(["git", "-C", repo, "config", "core.hooksPath"]):
+        return None
+    return (Path(repo) / rel) / "commit-msg"
+
+
+def hook_state(repo):
+    """ok, stale, missing, foreign (a hook that isn't creme's) or skipped (no repo, or core.hooksPath)."""
+    hook = hook_path(repo)
+    if hook is None:
+        return "skipped"
+    if not hook.exists():
+        return "missing"
+    text = hook.read_text(errors="ignore")
+    if HOOK_MARK not in text:
+        return "foreign"
+    return "ok" if text == resources.files("creme").joinpath("templates", "commit-msg").read_text() else "stale"
+
+
+def install_git_hook(repo):
+    """Add creme's commit-msg hook unless the repo has its own. Returns the state before."""
+    state = hook_state(repo)
+    if state in ("missing", "stale"):
+        hook = hook_path(repo)
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(resources.files("creme").joinpath("templates", "commit-msg").read_text())
+        hook.chmod(0o755)
+    return state
 
 
 def read_json(path):
@@ -70,4 +114,7 @@ def install(ws):
     skill = Path.home() / ".claude/skills/creme/SKILL.md"
     skill.parent.mkdir(parents=True, exist_ok=True)
     skill.write_text(template("SKILL.md", ws))
-    click.echo(f"Installed {ws.root / 'CLAUDE.md'}, session hook and skill")
+    for repo in app_repos(ws):
+        if install_git_hook(repo) == "foreign":
+            click.echo(f"{repo.name} has its own commit-msg hook. Left it alone.")
+    click.echo(f"Installed {ws.root / 'CLAUDE.md'}, session hook, skill and commit-msg hooks")
