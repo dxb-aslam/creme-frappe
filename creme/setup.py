@@ -1,5 +1,6 @@
 import os
 import re
+import secrets
 import sys
 import urllib.request
 from pathlib import Path
@@ -46,23 +47,34 @@ def mariadb_login_ok(pw):
     return r.returncode == 0
 
 
-def ensure_db_password(cfg, plat):
+def set_root_password(plat, pw):
+    quoted = pw.replace("\\", "\\\\").replace("'", "\\'")
+    sql = (
+        "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password "
+        f"USING PASSWORD('{quoted}') OR unix_socket;\nFLUSH PRIVILEGES;\n"
+    )
+    run(plat.mariadb_admin_cmd(), input=sql, capture=True, secret=[pw])
+    if not mariadb_login_ok(pw):
+        die("Still can't log in to MariaDB as root. Check it by hand.")
+
+
+def ensure_db_password(cfg, plat, fresh=False, ask=True):
+    """fresh: init just installed MariaDB, so creme picks the root password and nobody types it."""
     pw = db_root_password(cfg, required=False)
     if pw and mariadb_login_ok(pw):
         return
-    if not pw:
-        pw = click.prompt("MariaDB root password to use", hide_input=True, confirmation_prompt=True)
-    if not mariadb_login_ok(pw):
-        if not click.confirm("MariaDB root does not accept that password. Set it as the root password now?"):
-            die("Set the MariaDB root password, then run `creme init` again.")
-        quoted = pw.replace("\\", "\\\\").replace("'", "\\'")
-        sql = (
-            "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password "
-            f"USING PASSWORD('{quoted}') OR unix_socket;\nFLUSH PRIVILEGES;\n"
-        )
-        run(plat.mariadb_admin_cmd(), input=sql, capture=True)
+    if not pw and fresh:
+        pw = secrets.token_urlsafe(18)
+        set_root_password(plat, pw)
+    else:
+        if not ask or not sys.stdin.isatty():
+            die("MariaDB has a root password creme doesn't know. Run `creme init` in your own terminal to enter it.")
+        if not pw:
+            pw = click.prompt("MariaDB root password to use", hide_input=True, confirmation_prompt=True)
         if not mariadb_login_ok(pw):
-            die("Still can't log in to MariaDB as root. Check it by hand.")
+            if not click.confirm("MariaDB root does not accept that password. Set it as the root password now?"):
+                die("Set the MariaDB root password, then run `creme init` again.")
+            set_root_password(plat, pw)
     if sys.platform == "darwin":
         run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", "root", "-w", pw],
             capture=True, secret=[pw])
@@ -139,10 +151,11 @@ def init(workspace, github_user, orgs, attribution, yes, print_sudo):
     save_config(cfg)
 
     plat.check_system(cfg)
+    fresh_db = not (which("mariadb") or which("mysql"))
     plat.install_deps()
     ensure_bench_cli()
     plat.setup_mariadb()
-    ensure_db_password(cfg, plat)
+    ensure_db_password(cfg, plat, fresh=fresh_db, ask=not yes)
 
     ws = Workspace(cfg)
     for d in (ws.root, ws.benches_dir, ws.logs):
