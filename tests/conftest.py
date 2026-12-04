@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from creme import agent, config, doctor, setup
+from creme import agent, config, doctor, manifest, setup
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def env(tmp_path, monkeypatch):
     for k, v in {"GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "t@example.com",
                  "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "t@example.com"}.items():
         monkeypatch.setenv(k, v)
-    for mod in (config, agent, doctor):
+    for mod in (config, agent, doctor, manifest):
         monkeypatch.setattr(mod, "CONFIG_DIR", cfg_dir, raising=False)
     for mod in (config, setup):
         monkeypatch.setattr(mod, "CONFIG_FILE", cfg_dir / "config.yaml", raising=False)
