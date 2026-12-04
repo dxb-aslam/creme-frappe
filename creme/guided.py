@@ -235,3 +235,129 @@ def setup_scan(as_json, fetch, show_all):
         click.echo(json.dumps(result, indent=2))
     else:
         print_scan(result)
+
+
+# ---- apply ---------------------------------------------------------------
+
+def parse_flags(benches, apps, sites):
+    """--bench name:frappe[:python], --app name@bench[:branch], --site name:bench:app,app"""
+    plan = {"benches": [], "apps": [], "sites": []}
+    for b in benches:
+        name, _, rest = b.partition(":")
+        frappe, _, python = rest.partition(":")
+        if not frappe:
+            die(f"--bench {b}: give it as name:version-NN")
+        plan["benches"].append({"name": name, "frappe": frappe, "python": python or None})
+    for a in apps:
+        name, _, rest = a.partition("@")
+        bench, _, branch = rest.partition(":")
+        plan["apps"].append({"name": name, "bench": bench or None, "branch": branch or None})
+    for s in sites:
+        parts = s.split(":")
+        if len(parts) != 3:
+            die(f"--site {s}: give it as name:bench:app,app")
+        plan["sites"].append({"name": parts[0], "bench": parts[1], "apps": [x for x in parts[2].split(",") if x]})
+    return plan
+
+
+def plan_steps(ws, plan):
+    """The creme commands that bring the plan about, skipping what is already there."""
+    steps, notes = [], []
+    bench_names = set(ws.benches)
+    for b in plan.get("benches", []):
+        if b["name"] in ws.benches:
+            continue
+        cmd = ["bench", "new", b["name"], "--frappe", b["frappe"]]
+        if b.get("python"):
+            cmd += ["--python", b["python"]]
+        steps.append(cmd)
+        bench_names.add(b["name"])
+
+    def one_bench(what):
+        if len(bench_names) == 1:
+            return next(iter(bench_names))
+        die(f"Say which bench {what} goes in.")
+
+    wanted = []
+    for a in plan.get("apps", []):
+        wanted.append((a["name"], a.get("bench") or one_bench(a["name"]), a.get("branch")))
+    for s in plan.get("sites", []):
+        for app in s.get("apps", []):
+            wanted.append((app, s.get("bench") or one_bench(s["name"]), None))
+    seen = set()
+    for app, bench, branch in wanted:
+        if app == "frappe" or (app, bench) in seen:
+            continue
+        seen.add((app, bench))
+        if bench not in bench_names:
+            die(f"Bench {bench} for {app} is neither in creme.yaml nor in the plan.")
+        path = ws.bench_path(bench) / "apps" / app
+        if path.exists():
+            st = repo_state(path)
+            if st["behind"]:
+                notes.append(f"{app} in {bench} is {st['behind']} behind its upstream. creme doesn't pull; "
+                             f"run `git pull` in {path} when it suits you.")
+            continue
+        cmd = ["app", "get", app, "--bench", bench]
+        if branch:
+            cmd += ["--branch", branch]
+        steps.append(cmd)
+
+    for s in plan.get("sites", []):
+        if ws.site_name(s["name"]) in ws.sites:
+            continue
+        cmd = ["site", "add", s["name"].removesuffix("." + ws.tld), "--bench", s.get("bench") or one_bench(s["name"]),
+               "--apps", ",".join(s.get("apps", []))]
+        if s.get("primary_for"):
+            cmd += ["--primary", s["primary_for"]]
+        steps.append(cmd)
+    return steps, notes
+
+
+def run_steps(steps):
+    for i, step in enumerate(steps, 1):
+        click.secho(f"\n[{i}/{len(steps)}] creme {' '.join(step)}", bold=True)
+        try:
+            cli.main(args=step, prog_name="creme", standalone_mode=False)
+        except click.ClickException as e:
+            e.show()
+            die(f"Stopped at step {i}. Fix it and run the same apply again: finished steps are skipped.")
+        except SystemExit as e:
+            if e.code:
+                die(f"Stopped at step {i}. Fix it and run the same apply again: finished steps are skipped.", code=e.code)
+
+
+def apply_plan(ws, plan, dry_run):
+    steps, notes = plan_steps(ws, plan)
+    for n in notes:
+        click.echo(n)
+    if not steps:
+        click.echo("Nothing to do: everything in the plan is already here.")
+        return
+    click.echo("Steps:")
+    for step in steps:
+        click.echo("  creme " + " ".join(step))
+    if dry_run:
+        return
+    run_steps(steps)
+    click.echo("\nDone.")
+    cli.main(args=["status"], prog_name="creme", standalone_mode=False)
+
+
+@setup_group.command("apply")
+@click.option("--plan", "plan_file", type=click.Path(exists=True, dir_okay=False), help="JSON: {benches, apps, sites}.")
+@click.option("--bench", "benches", multiple=True, help="name:version-NN[:python]")
+@click.option("--app", "apps", multiple=True, help="name@bench[:branch]")
+@click.option("--site", "sites", multiple=True, help="name:bench:app,app")
+@click.option("--dry-run", is_flag=True, help="Print the steps and change nothing.")
+def setup_apply(plan_file, benches, apps, sites, dry_run):
+    """Create the picked benches, apps and sites with bench new, app get and site add. Only adds."""
+    ws = Workspace()
+    plan = parse_flags(benches, apps, sites)
+    if plan_file:
+        loaded = json.loads(Path(plan_file).read_text())
+        for k in plan:
+            plan[k] = (loaded.get(k) or []) + plan[k]
+    if not any(plan.values()):
+        die("Nothing picked. Give --plan or --bench/--app/--site.")
+    apply_plan(ws, plan, dry_run)
