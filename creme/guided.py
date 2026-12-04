@@ -216,12 +216,78 @@ def print_scan(result):
     return numbers
 
 
+def parse_numbers(text, numbers):
+    """ "2,5-7" or "all" into ids."""
+    if text.strip().lower() == "all":
+        return list(numbers.values())
+    picked = []
+    for part in text.replace(" ", "").split(","):
+        if not part:
+            continue
+        lo, _, hi = part.partition("-")
+        if not lo.isdigit() or (hi and not hi.isdigit()):
+            raise click.BadParameter(f"{part} is not a number or a range")
+        for n in range(int(lo), int(hi or lo) + 1):
+            if n not in numbers:
+                raise click.BadParameter(f"{n} is not in the list")
+            picked.append(numbers[n])
+    return picked
+
+
+def guided(ws, fetch):
+    """The terminal version: scan, ask for numbers, build a plan, show it, apply it."""
+    result = scan(ws, fetch=fetch)
+    numbers = print_scan(result)
+    by_id = {x["id"]: x for k in ("benches", "apps", "local_only", "sites") for x in result[k]}
+    picked = click.prompt("\nWhich to bring back? Numbers like 2,5-7, or all", value_proc=lambda t: parse_numbers(t, numbers))
+
+    plan = {"benches": [], "apps": [], "sites": []}
+    for item_id in picked:
+        item = by_id[item_id]
+        kind = item_id.split(":")[0]
+        if kind == "bench" and item["state"] == "manifest":
+            plan["benches"].append({"name": item["name"], "frappe": item["frappe"], "python": item.get("python")})
+        elif kind == "app" and not item["local"]:
+            plan["apps"].append({"name": item["name"], "bench": None, "branch": None, "frappe": item["frappe"]})
+        elif kind == "site" and item["state"] == "manifest":
+            plan["sites"].append({k: item[k] for k in ("name", "bench", "apps", "primary_for")})
+        elif kind.startswith("local"):
+            click.echo(f"{item['name']}: only on this machine, so there is nothing to bring back.")
+        else:
+            click.echo(f"{item['name']} is already here.")
+
+    benches = {b["name"]: b["frappe"] for b in result["benches"] if b["state"] == "registered"}
+    benches.update({b["name"]: b["frappe"] for b in plan["benches"]})
+    if plan["apps"] and not benches:
+        major = max((a["frappe"] for a in plan["apps"] if a["frappe"]), default=16)
+        name = click.prompt("No bench yet. Name for a new one", default=f"dev{major}")
+        frappe = click.prompt("Frappe branch", default=f"version-{major}")
+        plan["benches"].append({"name": name, "frappe": frappe, "python": None})
+        benches[name] = frappe
+    for a in plan["apps"]:
+        fits = [b for b, f in benches.items() if a["frappe"] and f == f"version-{a['frappe']}"]
+        default = (fits or list(benches))[0]
+        a["bench"] = default if len(benches) == 1 else click.prompt(
+            f"Bench for {a['name']}", type=click.Choice(list(benches)), default=default)
+    if plan["apps"] and click.confirm("Make a site for each new app (erpnext plus the app)?", default=True):
+        for a in plan["apps"]:
+            plan["sites"].append({"name": a["name"].replace("_", "-"), "bench": a["bench"],
+                                  "apps": ["erpnext", a["name"]], "primary_for": a["name"]})
+    if not any(plan.values()):
+        click.echo("Nothing to do.")
+        return
+    apply_plan(ws, plan, dry_run=True)
+    if click.confirm("Go ahead?", default=True):
+        apply_plan(ws, plan, dry_run=False)
+
+
 @cli.group("setup", invoke_without_command=True)
+@click.option("--fetch", is_flag=True, help="git fetch each clone first.")
 @click.pass_context
-def setup_group(ctx):
+def setup_group(ctx, fetch):
     """Guided setup: pick the benches, apps and sites to bring back."""
     if ctx.invoked_subcommand is None:
-        die("Run `creme setup scan` to see what can be brought back.")
+        guided(Workspace(), fetch)
 
 
 @setup_group.command("scan")
