@@ -15,7 +15,7 @@ from .util import die, out
 REPOS_QUERY = """
 query($owner: String!, $cursor: String) {
   repositoryOwner(login: $owner) {
-    repositories(first: 100, after: $cursor, orderBy: {field: PUSHED_AT, direction: DESC}) {
+    repositories(first: 50, after: $cursor, orderBy: {field: PUSHED_AT, direction: DESC}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         name pushedAt isArchived isFork url
@@ -36,8 +36,12 @@ def gh_graphql(query, **variables):
     for k, v in variables.items():
         if v is not None:
             cmd += ["-F", f"{k}={v}"]
-    text = out(cmd)
-    return json.loads(text).get("data") if text else None
+    for _ in range(3):
+        # GitHub times out now and then on queries that read file contents; try again.
+        text = out(cmd)
+        if text:
+            return json.loads(text).get("data")
+    return None
 
 
 FRAPPE_DEP = re.compile(r'"frappe\s*[~=<>!]=?\s*(\d+)')
