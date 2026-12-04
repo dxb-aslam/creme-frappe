@@ -139,7 +139,11 @@ def site():
 @click.option("--bench", "bench_name")
 @click.option("--apps", default="", help="Comma separated, e.g. erpnext,experts")
 @click.option("--primary", help="App this site is the main site for. Defaults to the last app.")
-def site_add(name, bench_name, apps, primary):
+@click.option("--from-backup", "backup", type=click.Path(exists=True, dir_okay=False),
+              help="Database backup (.sql.gz) on this machine to restore into the new site.")
+@click.option("--public-files", type=click.Path(exists=True, dir_okay=False), help="Public files tar from the same backup.")
+@click.option("--private-files", type=click.Path(exists=True, dir_okay=False), help="Private files tar from the same backup.")
+def site_add(name, bench_name, apps, primary, backup, public_files, private_files):
     """Create <name>.<tld> and install apps."""
     from .apps import get_app
 
@@ -161,6 +165,15 @@ def site_add(name, bench_name, apps, primary):
     if not port_open(3306):
         detect().start_mariadb()
     run(cmd, cwd=bp, secret=[pw, admin_pw])
+    if backup:
+        restore = ["bench", "--site", full, "restore", Path(backup).resolve(), "--db-root-password", pw]
+        if public_files:
+            restore += ["--with-public-files", Path(public_files).resolve()]
+        if private_files:
+            restore += ["--with-private-files", Path(private_files).resolve()]
+        run(restore, cwd=bp, secret=[pw])
+        run(["bench", "--site", full, "migrate"], cwd=bp)
+        click.echo("Restored. Users and passwords are the ones in the backup; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
     run(["bench", "--site", full, "set-config", "host_name", f"http://{full}"], cwd=bp)
     ws.sites[full] = {"bench": bench_name, "apps": app_list}
