@@ -113,6 +113,15 @@ def app_get(name, bench_name, branch):
     get_app(ws, name, pick_bench(ws, bench_name), branch)
 
 
+def remote_url(path):
+    """URL of origin, else upstream (bench get-app names it so), else the first remote."""
+    names = out(["git", "-C", path, "remote"]).split()
+    for name in ("origin", "upstream", *names):
+        if name in names:
+            return out(["git", "-C", path, "remote", "get-url", name]) or None
+    return None
+
+
 def repo_state(path, fetch=False):
     """Branch, ahead/behind its upstream (None without one), changed files and origin of a clone."""
     if fetch:
@@ -123,7 +132,7 @@ def repo_state(path, fetch=False):
         "ahead": int(counts[0]) if len(counts) == 2 else None,
         "behind": int(counts[1]) if len(counts) == 2 else None,
         "changed": len(out(["git", "-C", path, "status", "--porcelain"]).splitlines()),
-        "origin": out(["git", "-C", path, "remote", "get-url", "origin"]) or None,
+        "origin": remote_url(path),
     }
 
 
