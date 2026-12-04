@@ -2,6 +2,7 @@ import os
 import re
 import sys
 import urllib.request
+from pathlib import Path
 
 import click
 
@@ -78,7 +79,7 @@ def init():
     first = not CONFIG_FILE.exists()
     cfg = load_config()
     if first:
-        cfg["workspace"] = click.prompt("Workspace folder", default=cfg["workspace"])
+        cfg["workspace"] = click.prompt("Workspace folder", default=str(Path.cwd() / "creme"))
         cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
         cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
     check_tld(cfg["tld"])

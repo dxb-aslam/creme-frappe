@@ -25,7 +25,7 @@ def install_deps():
 def check_system(cfg):
     linux.check_system(cfg)
     if str(Path(cfg["workspace"]).expanduser()).startswith("/mnt/"):
-        die("Keep the workspace in the Linux home (e.g. ~/frappe-dev). /mnt/c is very slow.")
+        die("Keep the workspace in the Linux home (e.g. ~/creme). /mnt/c is very slow.")
     wsl_conf = Path("/etc/wsl.conf")
     text = wsl_conf.read_text() if wsl_conf.exists() else ""
     if "systemd=true" not in text.replace(" ", ""):

@@ -12,7 +12,7 @@ KEYCHAIN_SERVICE = "creme-mariadb"
 
 DEFAULTS = {
     "tld": "creme",
-    "workspace": "~/frappe-dev",
+    "workspace": "~/frappe-dev",  # only for configs written before init saved the folder
     "github_org": "",
     "github_user": "",
     "admin_password": "admin",
