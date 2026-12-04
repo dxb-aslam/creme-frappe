@@ -18,13 +18,13 @@ Then:
 creme init
 ```
 
-`init` asks for a TLD, a workspace folder and your GitHub org, then installs and sets up MariaDB, Redis, dnsmasq, Caddy and pm2. It is safe to run again. It ends with `creme doctor`.
+Run it from the folder you want the workspace in. `init` asks for a workspace folder (default `creme` in the current folder) and your GitHub org, then installs and sets up MariaDB, Redis, dnsmasq, Caddy and pm2. It is safe to run again. It ends with `creme doctor`.
 
 Your settings live in `~/.config/creme/config.yaml`:
 
 ```yaml
-tld: creme
-workspace: ~/frappe-dev
+tld: creme               # sites are <name>.creme
+workspace: ~/creme
 github_org: your-org      # where your Frappe apps live
 github_user: your-user
 admin_password: admin     # for new sites
