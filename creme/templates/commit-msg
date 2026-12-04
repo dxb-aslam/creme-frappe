@@ -1,0 +1,19 @@
+#!/bin/sh
+# creme commit-msg hook: commits carry the author's own name only.
+# Drops Co-Authored-By lines that name Claude or Anthropic, and "Generated with" lines.
+# Installed by creme; `creme agent sync` rewrites it.
+msg="$1"
+tmp="$msg.creme"
+awk '
+{
+  l = tolower($0)
+  if (l ~ /^co-authored-by:/ && l ~ /(claude|anthropic)/) next
+  t = l
+  sub(/^[^a-z]*/, "", t)
+  if (t ~ /^generated with/) next
+  lines[++n] = $0
+}
+END {
+  while (n > 0 && lines[n] ~ /^[ \t]*$/) n--
+  for (i = 1; i <= n; i++) print lines[i]
+}' "$msg" > "$tmp" && mv "$tmp" "$msg"

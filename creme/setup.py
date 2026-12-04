@@ -72,6 +72,16 @@ def ensure_db_password(cfg, plat):
     save_config(cfg)
 
 
+def ensure_git_identity():
+    """Commits go out under the user's own name. Ask only when git has none."""
+    for key, label, field in (("user.name", "Your name for git commits", ".name"),
+                              ("user.email", "Your email for git commits", ".email")):
+        if out(["git", "config", key]):
+            continue
+        value = click.prompt(label, default=out(["gh", "api", "user", "-q", field]) or None)
+        run(["git", "config", "--global", key, value])
+
+
 @cli.command()
 def init():
     """Install and configure MariaDB, Redis, dnsmasq, Caddy and pm2. Safe to rerun."""
@@ -82,6 +92,11 @@ def init():
         cfg["workspace"] = click.prompt("Workspace folder", default=str(Path.cwd() / "creme"))
         cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
         cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
+    ensure_git_identity()
+    if "agent_no_attribution" not in cfg:
+        cfg["agent_no_attribution"] = click.confirm(
+            "Turn off Claude Code's Co-Authored-By lines and PR footers in all your projects "
+            "(~/.claude/settings.json)?", default=True)
     check_tld(cfg["tld"])
     # Hooks and the desktop app start creme with a short PATH; keep this one for later runs.
     cfg["path"] = os.environ.get("PATH", "")

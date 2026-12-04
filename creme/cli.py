@@ -1,6 +1,6 @@
 import os
 
-from . import access, apps, benches, doctor, setup  # noqa: F401  (registers commands)
+from . import access, agent, apps, benches, doctor, setup  # noqa: F401  (registers commands)
 from .base import cli
 from .config import load_config
 

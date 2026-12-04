@@ -1,6 +1,6 @@
 # Frappe dev workspace
 
-This folder is run by `creme`. `creme init` rewrites this file, so edit the template in the creme repo instead.
+This folder is run by `creme`. creme rewrites this file when it is updated, so edit the template in the creme repo instead. Put your own notes in `CLAUDE.local.md`.
 
 Each site has its own hostname: `http://<name>.$tld`. `creme.yaml` lists benches and sites and is the only source of truth. `Caddyfile` is generated from it.
 
@@ -46,8 +46,8 @@ logs/                       process logs, logins.log
 
 These apply to every commit, push, PR, issue and code comment.
 
-- Never mention Claude, Anthropic, AI or "generated". No Co-Authored-By trailers, no "Generated with" lines, no emoji.
-- Use the existing git identity. Don't change git config.
+- Everything is written as me. Use my git `user.name` and `user.email` as they are, and don't change git config.
+- Never name Claude, Anthropic, an AI, an agent or a tool, and never say "generated". No Co-Authored-By lines, no "Generated with" lines, no emoji.
 - Write commits like me. Read `~/.config/creme/commit-style.md` before the first commit in a session and follow it.
 - Small commits, one change each. Commit when a piece of work is done and working, then push to the current branch.
 - Never force push. Never push to `main`, `master`, `develop` or `version-*` of a `$github_org` app unless I say so. Use a short branch name for new work.
