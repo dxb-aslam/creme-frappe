@@ -4,6 +4,19 @@ Run many local Frappe sites at the same time, across one or more benches. Each s
 
 Works on macOS (Homebrew), Ubuntu (apt + systemd, desktop or headless) and Windows through WSL2.
 
+## Set up from a Claude Code chat
+
+Say "set up my benches using https://github.com/dxb-aslam/creme-frappe" in any Claude Code chat. These steps are for the agent:
+
+1. Check for `pipx` (`brew install pipx` on macOS, `sudo apt install pipx` on Ubuntu). Ask before installing it.
+2. `pipx install "git+https://github.com/dxb-aslam/creme-frappe"`
+3. `gh auth status`. If it isn't logged in, ask the user to run `gh auth login` in their terminal.
+4. Ask the user for the workspace folder (default `creme` in the current folder) and the GitHub orgs that hold their Frappe apps.
+5. `creme init --print-sudo --yes --workspace <folder>`. If it prints commands, show them and ask the user to run them in their terminal. Never type or ask for a password.
+6. `creme init --yes --workspace <folder> --github-org <org>[,<org>]`. If it stops with "Needs sudo", go back to step 5. If it says MariaDB has a root password creme doesn't know, ask the user to run `creme init` in their terminal.
+7. `creme setup scan --json --fetch`. Show the benches, the apps (newest push first, with ahead and behind for the ones already cloned) and anything that exists only locally. Ask which to bring back, a few at a time.
+8. Write the picks to a plan file and run `creme setup apply --plan <file> --dry-run`. Show the commands, then run it without `--dry-run`.
+
 ## Install
 
 ```bash
