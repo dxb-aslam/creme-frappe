@@ -161,3 +161,12 @@ def test_apply_stops_at_a_failing_step(workspace, monkeypatch):
     assert r.exit_code != 0
     assert ran == [["app", "get", "blog", "--bench", "b1"]]
     assert "Stopped at step 1" in r.output
+
+
+def test_doctor_sees_disk_and_registry_apart(workspace, monkeypatch):
+    from creme import doctor
+    monkeypatch.setattr(doctor, "which", lambda name: None)
+    (name, ok, detail, _), = [c for c in doctor.setup_checks(workspace) if c[0] == "creme.yaml vs disk"]
+    assert not ok
+    assert "only on disk: b1/stray.creme" in detail
+    assert "only in creme.yaml: a.creme" in detail

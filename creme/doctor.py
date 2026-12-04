@@ -61,6 +61,7 @@ def checks(ws, plat):
                 "Another process uses these ports. Stop it, or recreate the bench with a free --index.")
 
     yield from agent_checks(ws)
+    yield from setup_checks(ws)
 
     opener = plat.opener()
     yield "Browser", bool(opener), str(opener or "none"), {
@@ -98,6 +99,24 @@ def agent_checks(ws):
     if states.get("foreign"):
         detail += " (own hook kept: " + ", ".join(states["foreign"]) + ")"
     yield "commit-msg hooks", not bad, detail, "creme agent sync"
+
+
+def setup_checks(ws):
+    from .guided import disk_benches, disk_sites
+    from .setup import github_orgs
+    owners = github_orgs(ws.cfg)
+    if which("gh") and owners:
+        hidden = [o for o in owners if not out(["gh", "api", f"users/{o}", "-q", ".login"])]
+        yield "GitHub access", not hidden, ", ".join(owners) + (f" (can't see: {', '.join(hidden)})" if hidden else ""), (
+            "gh auth login, and check the org names in ~/.config/creme/config.yaml")
+    on_disk = disk_benches(ws)
+    stray = [b for b in on_disk if b not in ws.benches]
+    stray += [f"{b}/{s}" for b in on_disk for s in disk_sites(ws, b) if s not in ws.sites]
+    missing = [b for b in ws.benches if b not in on_disk]
+    missing += [s for s, v in ws.sites.items() if v.get("bench") in on_disk and s not in disk_sites(ws, v["bench"])]
+    detail = "match" if not (stray or missing) else "; ".join(
+        x for x in (stray and "only on disk: " + ", ".join(stray), missing and "only in creme.yaml: " + ", ".join(missing)) if x)
+    yield "creme.yaml vs disk", not (stray or missing), detail, "creme setup scan shows them. Fix creme.yaml or the folders by hand."
 
 
 def run_checks(ws, plat):
