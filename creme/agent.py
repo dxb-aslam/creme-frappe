@@ -57,6 +57,9 @@ def install(ws):
     user = Path.home() / ".claude/settings.json"
     settings = read_json(user)
     add_hook(settings)
+    if ws.cfg.get("agent_no_attribution"):
+        # Sessions started inside an app repo don't read the workspace settings.
+        settings.update(NO_ATTRIBUTION)
     write_json(user, settings)
 
     style = CONFIG_DIR / "commit-style.md"

@@ -93,6 +93,10 @@ def init():
         cfg["github_user"] = click.prompt("GitHub user", default=out(["gh", "api", "user", "-q", ".login"]) or "")
         cfg["github_org"] = click.prompt("GitHub org for your Frappe apps", default=cfg["github_user"])
     ensure_git_identity()
+    if "agent_no_attribution" not in cfg:
+        cfg["agent_no_attribution"] = click.confirm(
+            "Turn off Claude Code's Co-Authored-By lines and PR footers in all your projects "
+            "(~/.claude/settings.json)?", default=True)
     check_tld(cfg["tld"])
     # Hooks and the desktop app start creme with a short PATH; keep this one for later runs.
     cfg["path"] = os.environ.get("PATH", "")
