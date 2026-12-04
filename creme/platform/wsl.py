@@ -4,7 +4,7 @@ from pathlib import Path
 import click
 
 from ..config import save_config
-from ..util import die, out, run, which
+from ..util import die, out, run, sudo_run, which
 from . import linux
 from .linux import (  # noqa: F401
     dns_fix, install_hint, mariadb_admin_cmd, mariadb_fix, setup_caddy, setup_mariadb,
@@ -16,10 +16,21 @@ HOSTS = Path("/mnt/c/Windows/System32/drivers/etc/hosts")
 BEGIN, END = "# creme begin", "# creme end"
 
 
-def install_deps():
-    linux.install_deps()
+def install_deps(plan=None):
+    linux.install_deps(plan)
     if not which("wslview"):
-        run(["sudo", "apt-get", "install", "-y", "-q", "wslu"])
+        sudo_run(["apt-get", "install", "-y", "-q", "wslu"], plan)
+
+
+def sudo_commands(cfg, ws):
+    plan = []
+    if "systemd=true" not in (Path("/etc/wsl.conf").read_text() if Path("/etc/wsl.conf").exists() else "").replace(" ", ""):
+        plan.append("printf '\\n[boot]\\nsystemd=true\\n' | sudo tee -a /etc/wsl.conf")
+    install_deps(plan)
+    linux.setup_mariadb(plan)
+    linux.setup_dns(cfg, default_port=53, plan=plan)
+    linux.setup_caddy(ws, plan)
+    return plan
 
 
 def check_system(cfg):
