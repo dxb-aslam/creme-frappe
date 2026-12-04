@@ -84,7 +84,22 @@ Platform notes:
 
 ## Coding agent
 
-`creme init` also writes `<workspace>/CLAUDE.md` with the workspace rules, adds a session start hook that runs `creme which --cwd "$PWD" --ensure-up --quiet`, and installs a `creme` skill that maps plain requests ("open the site", "login as a project user", "side by side") to commands.
+`creme init` sets up the rules a coding agent follows in the workspace:
+
+- `<workspace>/CLAUDE.md`: workspace layout, creme commands and the git rules. Put your own notes in `<workspace>/CLAUDE.local.md`.
+- A `creme` skill that maps plain requests ("open the site", "login as a project user", "side by side") to commands.
+- `~/.config/creme/commit-style.md`, if you don't have one yet. Edit it to match how you write.
+- Commits, PRs and comments go out under your own git name and email. Agent attribution is off in the workspace settings, and in `~/.claude/settings.json` if you agree at init. Each app repo gets a `commit-msg` hook that drops Co-Authored-By and "Generated with" lines naming Claude or Anthropic. A repo with its own `commit-msg` hook keeps it.
+- A session start hook that runs `creme which --cwd "$PWD" --ensure-up --quiet`. It also refreshes CLAUDE.md and the skill after you update creme. If you edited CLAUDE.md by hand, the new version goes next to it as `CLAUDE.md.new`.
+
+`creme agent sync` does all of this again by hand (`--style` also replaces your commit style). `creme doctor` reports anything out of date.
+
+## Development
+
+```bash
+pip install -e ".[test]"
+pytest -q
+```
 
 ## License
 
