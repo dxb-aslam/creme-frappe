@@ -39,6 +39,7 @@ logs/                       process logs, logins.log
 | New bench | `creme bench new <name> --frappe version-15` |
 | New site | `creme site add <name> --bench <bench> --apps erpnext,<app> --company "<Company>"` |
 | Finish setup on an old site | `creme site setup <site> --company "<Company>"` |
+| Site keeps jumping to the setup wizard | `creme site check <site>` |
 | More sample data | `creme seed <site> [--file data.yaml]` |
 | Drop site | `creme site drop <name>` (ask me first) |
 | New app | `creme app new <app> --bench <bench>` |

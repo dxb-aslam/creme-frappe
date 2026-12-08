@@ -51,6 +51,7 @@ creme login experts --role "Projects User" --side
 | `creme bench list` | Benches and their state |
 | `creme site add <name> --bench <b> --apps a,b [--company X] [--no-sample-data]` | New site `<name>.<tld>`, developer mode on, setup wizard done, sample data added |
 | `creme site setup <name> [--company X] [--sample-data]` | Finish the setup wizard on an existing site |
+| `creme site check [name] [--dry-run]` | Check setup finished on one site or all, and repair what a half finished setup left |
 | `creme seed <name> [--file data.yaml]` | Add items, customers and suppliers to the site's company |
 | `creme site drop <name>` | Drop a site (asks first) |
 | `creme up [site\|bench\|all]` / `down` | Start / stop benches |
@@ -70,6 +71,8 @@ creme login experts --role "Projects User" --side
 ### Setup wizard and sample data
 
 `creme site add` runs the same setup the wizard's Finish button runs, so a new site opens straight to the desk. Administrator stays the only user and the onboarding sidebar is off. ERPNext sites need a company: pass `--company`, or creme asks for one.
+
+After setup, creme checks that the home page isn't the wizard, the setup flags agree, and the tree roots (All Departments, All Item Groups and so on) exist with nothing above them. It repairs what it can and stops with an error otherwise. `creme site check` does the same on existing sites.
 
 Region defaults are United Arab Emirates, AED, Asia/Dubai, a January fiscal year and the Standard chart of accounts. Change them in `creme.yaml`:
 

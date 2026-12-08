@@ -48,6 +48,71 @@ result = {
 }
 """
 
+# A setup that fails half way can leave the desk bouncing between home and
+# the wizard. Check what the wizard should have left behind and fix it.
+CHECK = """
+from frappe.utils.nestedset import rebuild_tree
+
+fixed, problems = [], []
+installed = frappe.get_installed_apps()
+
+if not frappe.is_setup_complete():
+    problems.append("the setup wizard never finished")
+else:
+    if frappe.db.get_default("desktop:home_page") in (None, "", "setup-wizard") or frappe.db.exists(
+        "DefaultValue", {"defkey": "desktop:home_page", "defvalue": "setup-wizard"}
+    ):
+        frappe.db.delete("DefaultValue", {"defkey": "desktop:home_page", "defvalue": "setup-wizard"})
+        frappe.db.set_default("desktop:home_page", "workspace")
+        fixed.append("home page was setup-wizard, now workspace")
+
+    if not frappe.db.get_single_value("System Settings", "setup_complete"):
+        frappe.db.set_single_value("System Settings", "setup_complete", 1)
+        fixed.append("System Settings setup_complete set")
+
+ROOTS = {
+    "Item Group": "All Item Groups",
+    "Customer Group": "All Customer Groups",
+    "Supplier Group": "All Supplier Groups",
+    "Territory": "All Territories",
+    "Sales Person": "Sales Team",
+    "Department": "All Departments",
+}
+for doctype, root in ROOTS.items():
+    if not frappe.is_setup_complete() or not frappe.db.table_exists(doctype):
+        continue
+    parent = frappe.get_meta(doctype).nsm_parent_field or "parent_" + frappe.scrub(doctype)
+    before = len(fixed)
+    if not frappe.db.exists(doctype, root):
+        doc = frappe.get_doc({"doctype": doctype, frappe.scrub(doctype) + "_name": root, "is_group": 1})
+        doc.flags.ignore_mandatory = True
+        doc.insert(ignore_permissions=True, set_name=root)
+        frappe.db.set_value(doctype, root, parent, "")
+        fixed.append(f"created {doctype} root {root}")
+    elif frappe.db.get_value(doctype, root, parent):
+        frappe.db.set_value(doctype, root, parent, "")
+        fixed.append(f"{doctype} {root} was under another record, now it is the root")
+    # Any other top level row goes under the root.
+    for name in frappe.get_all(doctype, filters=[[parent, "is", "not set"], ["name", "!=", root]], pluck="name"):
+        frappe.db.set_value(doctype, name, parent, root)
+        fixed.append(f"moved {doctype} {name} under {root}")
+    if len(fixed) > before:
+        rebuild_tree(doctype)
+
+if "erpnext" in installed and frappe.db.table_exists("Department"):
+    for company in frappe.get_all("Company", pluck="name"):
+        if not frappe.db.exists("Department", {"company": company}):
+            frappe.get_doc("Company", company).create_default_departments()
+            fixed.append(f"added default departments for {company}")
+
+if "erpnext" in installed and frappe.is_setup_complete() and not frappe.db.get_single_value("Global Defaults", "default_company"):
+    problems.append("no default company in Global Defaults")
+
+if args.get("dry_run"):
+    frappe.db.rollback()
+result = {"fixed": fixed, "problems": problems}
+"""
+
 SEED = """
 from frappe.utils import nowdate
 
@@ -201,6 +266,25 @@ def finish_setup(ws, full, company=None, abbr=None):
     if r.get("company"):
         ws.sites[full]["company"] = r["company"]
         ws.save()
+    check(ws, full, args)
+    return r
+
+
+def check(ws, full, args=None, strict=True, dry_run=False):
+    """Repair what a half finished setup leaves behind. Stops on what it can't repair."""
+    if args is None:
+        args = wizard_args(site_defaults(ws), ws.sites[full].get("company"))
+    r = frappe_py.call(ws, full, CHECK, wizard=args, dry_run=dry_run)
+    for line in r["fixed"]:
+        click.echo(("Would fix: " if dry_run else "Fixed: ") + line)
+    if r["problems"] and not strict:
+        for line in r["problems"]:
+            click.secho(f"Problem: {line}", fg="red")
+    elif r["problems"]:
+        die(f"Setup on {full} is not right:\n  " + "\n  ".join(r["problems"])
+            + f"\nRun `creme site setup {full.split('.')[0]} --company \"<Company>\"` to finish it.")
+    if not r["fixed"] and not r["problems"]:
+        click.echo("Setup checks out.")
     return r
 
 
@@ -234,6 +318,18 @@ def site_setup(name, company, abbr, sample_data):
     finish_setup(ws, full, company, abbr)
     if sample_data and needs_company(s.get("apps", [])):
         seed(ws, full)
+
+
+@site.command("check")
+@click.argument("name", required=False)
+@click.option("--dry-run", is_flag=True, help="Only say what would be fixed.")
+def site_check(name, dry_run):
+    """Check that setup finished, and repair what it left half done. No name checks every site."""
+    ws = Workspace()
+    names = [ws.site(name)[0]] if name else sorted(ws.sites)
+    for full in names:
+        click.echo(f"== {full}")
+        check(ws, full, strict=False, dry_run=dry_run)
 
 
 @cli.command("seed")
