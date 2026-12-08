@@ -139,8 +139,12 @@ def site():
 @click.option("--bench", "bench_name")
 @click.option("--apps", default="", help="Comma separated, e.g. erpnext,experts")
 @click.option("--primary", help="App this site is the main site for. Defaults to the last app.")
-def site_add(name, bench_name, apps, primary):
-    """Create <name>.<tld> and install apps."""
+@click.option("--company", help="Company for the setup wizard. Asked for when ERPNext is installed.")
+@click.option("--abbr", help="Company abbreviation. Defaults to the initials.")
+@click.option("--sample-data/--no-sample-data", default=True, help="Add sample items, customers and suppliers.")
+def site_add(name, bench_name, apps, primary, company, abbr, sample_data):
+    """Create <name>.<tld>, install apps and finish the setup wizard."""
+    from . import sitesetup
     from .apps import get_app
 
     ws = Workspace()
@@ -150,6 +154,8 @@ def site_add(name, bench_name, apps, primary):
     bench_name = pick_bench(ws, bench_name)
     bp = ws.bench_path(bench_name)
     app_list = [a.strip() for a in apps.split(",") if a.strip()]
+    if sitesetup.needs_company(app_list):
+        company = sitesetup.ask_company(full, company)
     for app in app_list:
         if not bench_has_app(ws, bench_name, app):
             get_app(ws, app, bench_name, None)
@@ -169,6 +175,9 @@ def site_add(name, bench_name, apps, primary):
         ws.sites[full]["primary_for"] = primary
     ws.save()
     caddy.refresh(ws)
+    sitesetup.finish_setup(ws, full, company, abbr)
+    if sample_data and sitesetup.needs_company(app_list):
+        sitesetup.seed(ws, full)
     click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
 
 
