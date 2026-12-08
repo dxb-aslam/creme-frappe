@@ -39,7 +39,7 @@ creme bench new v15-main --frappe version-15
 creme bench new v16-lab --frappe version-16
 creme site add experts --bench v15-main --apps erpnext,experts
 creme up                      # start everything
-creme open experts            # browser, logged in as Administrator
+creme open experts            # Chrome, logged in as Administrator
 creme login experts --role "Projects User" --side
 ```
 

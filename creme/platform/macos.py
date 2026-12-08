@@ -93,8 +93,14 @@ def start_caddy(ws):
     start_caddy_pm2(ws)
 
 
+CHROME = Path("/Applications/Google Chrome.app")
+
+
 def open_url(url):
-    run(["open", url], quiet=True)
+    if CHROME.exists():
+        run(["open", "-a", str(CHROME), url], quiet=True)
+    else:
+        run(["open", url], quiet=True)
     return True
 
 
