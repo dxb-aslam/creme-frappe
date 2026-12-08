@@ -56,11 +56,16 @@ class Workspace:
             data = yaml.safe_load(self.registry_file.read_text()) or {}
         self.benches = data.get("benches") or {}
         self.sites = data.get("sites") or {}
+        self.defaults = data.get("defaults") or {}
 
     def save(self):
         self.root.mkdir(parents=True, exist_ok=True)
         self.registry_file.write_text(
-            yaml.safe_dump({"benches": self.benches, "sites": self.sites}, sort_keys=False)
+            yaml.safe_dump(
+                {**({"defaults": self.defaults} if self.defaults else {}),
+                 "benches": self.benches, "sites": self.sites},
+                sort_keys=False,
+            )
         )
 
     def site_name(self, name):
