@@ -25,7 +25,7 @@ logs/                       process logs, logins.log
 | Need | Command |
 |---|---|
 | What is this folder | `creme which --cwd "$$PWD" --ensure-up` |
-| Start / stop | `creme up [site\|all]`, `creme down [site\|all]` |
+| Start / stop | `creme up [site\|all]` (a site also opens as Administrator, `--no-open` to skip), `creme down [site\|all]` |
 | What is running | `creme status` |
 | Logs | `creme logs <site>` (`-f` to follow) |
 | Open as Administrator | `creme open <site>` |

@@ -16,7 +16,7 @@ Local Frappe sites live at `http://<name>.$tld`. Find the current site with `cre
 | "side by side", "in another tab" | add `--side` to the login |
 | "new site for X" | `creme site add <x> --bench <bench> --apps erpnext,<x app>` |
 | "new app X" | `creme app new <x> --bench <bench>` |
-| "start it", "is it running" | `creme up <site>`, `creme status` |
+| "start it", "is it running" | `creme up <site>` (opens it as Administrator), `creme status` |
 | "show the logs" | `creme logs <site>` |
 | "push it" | commit in my style (`~/.config/creme/commit-style.md`) and push to the current branch |
 

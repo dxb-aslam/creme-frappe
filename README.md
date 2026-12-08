@@ -51,7 +51,7 @@ creme login experts --role "Projects User" --side
 | `creme bench list` | Benches and their state |
 | `creme site add <name> --bench <b> --apps a,b` | New site `<name>.<tld>`, developer mode on |
 | `creme site drop <name>` | Drop a site (asks first) |
-| `creme up [site\|bench\|all]` / `down` | Start / stop benches |
+| `creme up [site\|bench\|all]` / `down` | Start / stop benches. `up <site>` also opens the site as Administrator; `--no-open` skips that |
 | `creme status` | Sites, benches, what runs |
 | `creme logs <site> [-f]` | Bench logs |
 | `creme which --cwd <path> [--ensure-up]` | Folder to app, site, bench, URL |

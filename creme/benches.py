@@ -203,8 +203,11 @@ def target_benches(ws, target):
 
 @cli.command()
 @click.argument("target", required=False)
-def up(target):
-    """Start the benches behind a site, or all of them."""
+@click.option("--no-open", is_flag=True, help="Don't open the site in the browser.")
+def up(target, no_open):
+    """Start the benches behind a site, or all of them.
+
+    A single site also opens in the browser as Administrator."""
     ws = Workspace()
     plat = detect()
     if not port_open(3306):
@@ -220,6 +223,9 @@ def up(target):
     for name in sorted(ws.sites):
         if ws.sites[name]["bench"] in target_benches(ws, target):
             click.echo(f"  http://{name}")
+    if target and not no_open and target not in ws.benches and target != "all":
+        from .access import login
+        login(ws, ws.site(target)[0], "Administrator")
 
 
 @cli.command()
