@@ -19,6 +19,8 @@ logs/                       process logs, logins.log
 - Migrate per site, from the bench folder: `bench --site <site> migrate`.
 - To log in, use `creme open` or `creme login`. Never type, ask for or store passwords.
 - If `creme login --role` lists several users, show them to me and ask which one.
+- New ERPNext sites need `--company`. For a client project use the client's name. Otherwise pick a realistic company name that fits the work (a fire safety app gets a fire safety company). If you can't tell, ask me.
+- `creme site add` finishes the setup wizard and adds a few sample items, customers and suppliers. When the task needs other data, write a YAML file with `items`, `customers` and `suppliers` and run `creme seed <site> --file <file>`.
 
 ## Commands
 
@@ -35,7 +37,9 @@ logs/                       process logs, logins.log
 | Users | `creme users <site> [--role X]` |
 | Test user | `creme user add <site> --email x@example.com --role "Role"` |
 | New bench | `creme bench new <name> --frappe version-15` |
-| New site | `creme site add <name> --bench <bench> --apps erpnext,<app>` |
+| New site | `creme site add <name> --bench <bench> --apps erpnext,<app> --company "<Company>"` |
+| Finish setup on an old site | `creme site setup <site> --company "<Company>"` |
+| More sample data | `creme seed <site> [--file data.yaml]` |
 | Drop site | `creme site drop <name>` (ask me first) |
 | New app | `creme app new <app> --bench <bench>` |
 | Get app | `creme app get <app> --bench <bench> [--branch x]` |

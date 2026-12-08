@@ -14,7 +14,8 @@ Local Frappe sites live at `http://<name>.$tld`. Find the current site with `cre
 | "login as <role-ish words>" | map to the Frappe role name, then `creme login <site> --role "<Role>"` |
 | "login as john" | `creme users <site>`, find john, then `creme login <site> --as <email>` |
 | "side by side", "in another tab" | add `--side` to the login |
-| "new site for X" | `creme site add <x> --bench <bench> --apps erpnext,<x app>` |
+| "new site for X" | `creme site add <x> --bench <bench> --apps erpnext,<x app> --company "<Company>"` |
+| "add sample data" | write a YAML with `items`, `customers`, `suppliers`, then `creme seed <site> --file <file>` |
 | "new app X" | `creme app new <x> --bench <bench>` |
 | "start it", "is it running" | `creme up <site>`, `creme status` |
 | "show the logs" | `creme logs <site>` |
@@ -22,5 +23,6 @@ Local Frappe sites live at `http://<name>.$tld`. Find the current site with `cre
 
 - Login exits with code 2 and a list when several users match. Show me the list and ask.
 - No user with that role: tell me, and offer `creme user add <site> --email <email> --role "<Role>"`.
+- Company for a new ERPNext site: the client's name for a client project, else a realistic name that fits the work. Ask me if unsure.
 - Never type passwords into the browser. `creme` logs in by session.
 - For "push it": never push to `main`, `master`, `develop` or `version-*` of a `$github_org` app without asking. Make a short branch first. Never force push.
