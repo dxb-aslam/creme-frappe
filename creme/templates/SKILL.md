@@ -5,7 +5,7 @@ description: Run local Frappe sites with the creme CLI. Use when I ask to open a
 
 # creme
 
-Local Frappe sites live at `http://<name>.$tld`. Find the current site with `creme which --cwd "$$PWD"`. Use that site when I don't name one.
+Frappe sites live at `$scheme://<name>.$tld`. Find the current site with `creme which --cwd "$$PWD"`. Use that site when I don't name one.
 
 | I say | You run |
 |---|---|

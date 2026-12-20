@@ -31,7 +31,7 @@ def login(ws, site, user, side=False):
     host = site
     if side:
         s = side_slug(user)
-        host = f"{s}.{site}"
+        host = ws.side_host(site, s)
         sides = ws.sites[site].setdefault("side", [])
         if s not in sides:
             sides.append(s)
@@ -39,12 +39,12 @@ def login(ws, site, user, side=False):
             caddy.refresh(ws)
     ensure_up(ws, ws.sites[site]["bench"], wait=True)
     sid = frappe_py.call(ws, site, frappe_py.LOGIN, user=user)
-    url = f"http://{host}/app?sid={sid}"
+    url = f"{ws.url(host)}/app?sid={sid}"
     ws.logs.mkdir(parents=True, exist_ok=True)
     with open(ws.logs / "logins.log", "a") as f:
         f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')}\t{host}\t{user}\n")
     if detect().open_url(url):
-        click.echo(f"Opened http://{host} as {user}")
+        click.echo(f"Opened {ws.url(host)} as {user}")
     else:
         click.echo(f"Open this to log in as {user}:\n{url}")
 
@@ -62,7 +62,7 @@ def open_cmd(site):
 @click.argument("site")
 @click.option("--as", "as_user", help="Email, or part of a name or email.")
 @click.option("--role", help="Log in as the user who has this role.")
-@click.option("--side", is_flag=True, help="Use <user>.<site> so other tabs stay logged in.")
+@click.option("--side", is_flag=True, help="Use a second address so other tabs stay logged in.")
 def login_cmd(site, as_user, role, side):
     """Open a site logged in as a user."""
     ws = Workspace()

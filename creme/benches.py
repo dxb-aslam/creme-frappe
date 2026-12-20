@@ -181,7 +181,7 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
         run(["bench", "--site", full, "migrate"], cwd=bp)
         click.echo("Restored. Users and passwords are the ones in the backup; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
-    run(["bench", "--site", full, "set-config", "host_name", f"http://{full}"], cwd=bp)
+    run(["bench", "--site", full, "set-config", "host_name", ws.url(full)], cwd=bp)
     ws.sites[full] = {"bench": bench_name, "apps": app_list}
     primary = primary or (app_list[-1] if app_list else None)
     if primary:
@@ -195,7 +195,7 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
             sitesetup.seed(ws, full)
     from .manifest import auto_export
     auto_export(ws)
-    click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
+    click.echo(f"Site ready: {ws.url(full)}  (run `creme up {name}` if the bench is stopped)")
 
 
 @site.command("drop")
@@ -250,7 +250,7 @@ def up(target, no_open):
             click.echo(f"{b}: started")
     for name in sorted(ws.sites):
         if ws.sites[name]["bench"] in target_benches(ws, target):
-            click.echo(f"  http://{name}")
+            click.echo(f"  {ws.url(name)}")
     if target and not no_open and target not in ws.benches and target != "all":
         from .access import login
         login(ws, ws.site(target)[0], "Administrator")
@@ -349,7 +349,7 @@ def which_cmd(cwd, start, as_json, quiet):
         "frappe": ws.benches[bench_name]["frappe"],
         "web_port": ws.ports(bench_name)["web"],
         "site": site_name,
-        "url": f"http://{site_name}" if site_name else None,
+        "url": ws.url(site_name) if site_name else None,
         "state": state,
         "other_sites": [n for n in ws.sites_on(bench_name) if n != site_name],
     }

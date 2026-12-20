@@ -28,6 +28,13 @@ def check_tld(tld):
         die(f".{tld} is a real TLD. Pick another one.")
 
 
+def check_domain(domain, plat):
+    if plat.name != "linux":
+        die("--domain is for Linux servers that the internet can reach.")
+    if not re.fullmatch(r"([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}", domain):
+        die(f"Bad domain: {domain}")
+
+
 def ensure_bench_cli():
     if which("bench"):
         return
@@ -112,9 +119,10 @@ def github_orgs(cfg):
 @click.option("--github-org", "orgs", multiple=True, help="GitHub org with your Frappe apps. Repeat or comma separate.")
 @click.option("--attribution/--no-attribution", "attribution", default=None,
               help="Leave Claude Code's Co-Authored-By lines on, or turn them off in ~/.claude/settings.json.")
+@click.option("--domain", help="Real domain for a public Linux server, e.g. dev.example.com. Sites get HTTPS.")
 @click.option("--yes", is_flag=True, help="Ask nothing. Use the flags and the defaults.")
 @click.option("--print-sudo", is_flag=True, help="Print the commands init needs sudo for, and change nothing.")
-def init(workspace, github_user, orgs, attribution, yes, print_sudo):
+def init(workspace, github_user, orgs, attribution, domain, yes, print_sudo):
     """Install and configure MariaDB, Redis, dnsmasq, Caddy and pm2. Safe to rerun."""
     plat = detect()
     first = not CONFIG_FILE.exists()
@@ -134,6 +142,11 @@ def init(workspace, github_user, orgs, attribution, yes, print_sudo):
         first_org = ask("GitHub org for your Frappe apps", cfg["github_user"], orgs[0] if orgs else None)
         cfg["github_org"] = first_org
         cfg["github_orgs"] = list(dict.fromkeys([first_org, *orgs[1:]]))
+    if domain:
+        check_domain(domain, plat)
+        if Workspace(cfg).sites and domain != cfg.get("domain"):
+            die("This workspace already has sites on another address. Use a new workspace for a new domain.")
+        cfg["domain"] = domain
     if print_sudo:
         lines = plat.sudo_commands(cfg, Workspace(cfg))
         click.echo("\n".join(lines) if lines else "Nothing left that needs sudo.")
@@ -145,7 +158,8 @@ def init(workspace, github_user, orgs, attribution, yes, print_sudo):
         cfg["agent_no_attribution"] = yes or click.confirm(
             "Turn off Claude Code's Co-Authored-By lines and PR footers in all your projects "
             "(~/.claude/settings.json)?", default=True)
-    check_tld(cfg["tld"])
+    if not cfg.get("domain"):
+        check_tld(cfg["tld"])
     # Hooks and the desktop app start creme with a short PATH; keep this one for later runs.
     cfg["path"] = os.environ.get("PATH", "")
     save_config(cfg)
@@ -180,6 +194,8 @@ def serve_lan(off):
     if plat.name != "linux":
         die("serve-lan is for Linux servers.")
     cfg = load_config()
+    if cfg.get("domain"):
+        die(f"Sites on {cfg['domain']} are public already.")
     if off:
         cfg.pop("lan_ip", None)
     else:

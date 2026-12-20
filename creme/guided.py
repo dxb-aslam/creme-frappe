@@ -383,9 +383,10 @@ def plan_steps(ws, plan):
         steps.append(cmd)
 
     for s in plan.get("sites", []):
-        if ws.site_name(s["name"]) in ws.sites:
+        label = ws.label(s["name"])
+        if ws.site_name(label) in ws.sites:
             continue
-        cmd = ["site", "add", s["name"].removesuffix("." + ws.tld), "--bench", s.get("bench") or one_bench(s["name"]),
+        cmd = ["site", "add", label, "--bench", s.get("bench") or one_bench(s["name"]),
                "--apps", ",".join(s.get("apps", []))]
         if s.get("primary_for"):
             cmd += ["--primary", s["primary_for"]]

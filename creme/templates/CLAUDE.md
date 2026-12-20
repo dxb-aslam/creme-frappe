@@ -2,7 +2,7 @@
 
 This folder is run by `creme`. creme rewrites this file when it is updated, so edit the template in the creme repo instead. Put your own notes in `CLAUDE.local.md`.
 
-Each site has its own hostname: `http://<name>.$tld`. `creme.yaml` lists benches and sites and is the only source of truth. `Caddyfile` is generated from it.
+Each site has its own hostname: `$scheme://<name>.$tld`. `creme.yaml` lists benches and sites and is the only source of truth. `Caddyfile` is generated from it.
 
 ```
 benches/<bench>/            Frappe benches

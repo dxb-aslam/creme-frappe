@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -45,7 +46,10 @@ def db_root_password(cfg, required=True):
 class Workspace:
     def __init__(self, cfg=None):
         self.cfg = cfg or load_config()
-        self.tld = self.cfg["tld"]
+        # domain: a real one on a public server. Without it sites are <name>.<tld> on this machine.
+        self.domain = self.cfg.get("domain")
+        self.tld = self.domain or self.cfg["tld"]
+        self.scheme = "https" if self.domain else "http"
         self.root = Path(self.cfg["workspace"]).expanduser()
         self.registry_file = self.root / "creme.yaml"
         self.benches_dir = self.root / "benches"
@@ -68,8 +72,29 @@ class Workspace:
             )
         )
 
+    def label(self, name):
+        """The part before the domain. Sites from another workspace keep only their first word."""
+        name = name.removesuffix("." + self.tld)
+        return name.split(".")[0] if self.domain else name
+
     def site_name(self, name):
-        return name if name.endswith("." + self.tld) else f"{name}.{self.tld}"
+        if name.endswith("." + self.tld):
+            name = name.removesuffix("." + self.tld)
+        if self.domain and not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?", name):
+            die(f"Bad site name: {name}. Use up to 40 small letters, digits and dashes.")
+        if self.domain and "--" in name:
+            die("Site names can't have -- in them. It marks the --side addresses.")
+        return f"{name}.{self.tld}"
+
+    def side_host(self, site, side):
+        """Same site on another host, so it has its own cookies."""
+        if self.domain:
+            # One level below the domain, so a wildcard DNS record covers it.
+            return f"{self.label(site)}--{side[:21].strip('-')}.{self.domain}"
+        return f"{side}.{site}"
+
+    def url(self, host):
+        return f"{self.scheme}://{host}"
 
     def site(self, name):
         full = self.site_name(name)

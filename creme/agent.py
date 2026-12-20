@@ -25,7 +25,8 @@ NO_ATTRIBUTION = {"includeCoAuthoredBy": False, "attribution": {"commit": "", "p
 
 def template(name, ws):
     text = resources.files("creme").joinpath("templates", name).read_text()
-    return Template(text).safe_substitute(tld=ws.tld, github_org=ws.cfg.get("github_org") or "your org")
+    return Template(text).safe_substitute(
+        tld=ws.tld, scheme=ws.scheme, github_org=ws.cfg.get("github_org") or "your org")
 
 
 HOOK_MARK = "# creme commit-msg hook"
