@@ -54,6 +54,14 @@ def mariadb_login_ok(pw):
     return r.returncode == 0
 
 
+def root_never_had_password(plat):
+    """Ubuntu's MariaDB lets root in over the socket and marks the password "invalid"."""
+    r = run([*plat.mariadb_admin_cmd(), "-N", "-e",
+             "select json_value(Priv, '$.authentication_string') from mysql.global_priv "
+             "where User='root' and Host='localhost'"], capture=True, check=False)
+    return r.returncode == 0 and r.stdout.strip() == "invalid"
+
+
 def set_root_password(plat, pw):
     quoted = pw.replace("\\", "\\\\").replace("'", "\\'")
     sql = (
@@ -169,6 +177,8 @@ def init(workspace, github_user, orgs, attribution, domain, yes, print_sudo):
     plat.install_deps(cfg)
     ensure_bench_cli()
     plat.setup_mariadb()
+    if not fresh_db and plat.name == "linux" and not db_root_password(cfg, required=False):
+        fresh_db = root_never_had_password(plat)
     ensure_db_password(cfg, plat, fresh=fresh_db, ask=not yes)
 
     ws = Workspace(cfg)

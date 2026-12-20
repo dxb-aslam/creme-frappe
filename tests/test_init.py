@@ -1,3 +1,5 @@
+import subprocess
+
 import yaml
 from click.testing import CliRunner
 
@@ -55,3 +57,16 @@ def test_which_quiet_refreshes_rules(env, tmp_path):
     (ws.root / "CLAUDE.md").write_text("old rules\n")
     CliRunner().invoke(benches.which_cmd, ["--cwd", str(tmp_path), "--quiet"])
     assert "<!-- creme rules" in (ws.root / "CLAUDE.md").read_text()
+
+
+def test_socket_only_root_counts_as_fresh(monkeypatch):
+    class P:
+        mariadb_admin_cmd = staticmethod(lambda: ["sudo", "mariadb"])
+
+    def answer(text, code=0):
+        monkeypatch.setattr(setup, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, code, text, ""))
+        return setup.root_never_had_password(P)
+
+    assert answer("invalid\n")
+    assert not answer("*94BDCEBE19083CE2A1F959FD02F964C7AF4CFC29\n")
+    assert not answer("", 1)
