@@ -50,7 +50,7 @@ The MariaDB root password goes in the macOS Keychain (service `creme-mariadb`), 
 ```bash
 creme bench new v15-main --frappe version-15
 creme bench new v16-lab --frappe version-16
-creme site add experts --bench v15-main --apps erpnext,experts
+creme site add experts --bench v15-main --apps erpnext,experts --company "Experts Consulting LLC"
 creme up                      # start everything
 creme open experts            # Chrome, logged in as Administrator
 creme login experts --role "Projects User" --side
@@ -63,8 +63,11 @@ creme login experts --role "Projects User" --side
 | `creme doctor` | Check DNS, ports, Caddy, MariaDB, Redis, the browser opener. Prints a fix for each failure. |
 | `creme bench new <name> --frappe <branch> [--python X] [--index N]` | New bench with its own port block |
 | `creme bench list` | Benches and their state |
-| `creme site add <name> --bench <b> --apps a,b` | New site `<name>.<tld>`, developer mode on |
-| `creme site add ... --from-backup x.sql.gz [--public-files t] [--private-files t]` | Same, with the data from a backup file you have |
+| `creme site add <name> --bench <b> --apps a,b [--company X] [--no-sample-data]` | New site `<name>.<tld>`, developer mode on, setup wizard done, sample data added |
+| `creme site add ... --from-backup x.sql.gz [--public-files t] [--private-files t]` | Same, with the data from a backup file. Skips the wizard and sample data |
+| `creme site setup <name> [--company X] [--sample-data]` | Finish the setup wizard on an existing site |
+| `creme site check [name] [--dry-run]` | Check setup finished on one site or all, and repair what a half finished setup left |
+| `creme seed <name> [--file data.yaml]` | Add items, customers and suppliers to the site's company |
 | `creme site drop <name>` | Drop a site (asks first) |
 | `creme up [site\|bench\|all]` / `down` | Start / stop benches. `up <site>` also opens the site as Administrator; `--no-open` skips that |
 | `creme status` | Sites, benches, what runs |
@@ -84,6 +87,32 @@ creme login experts --role "Projects User" --side
 | `creme export [--print]` | Save benches, sites and app branches to your private `creme-workspace` repo |
 | `creme agent sync [--style]` | Rewrite the agent rules, settings and commit-msg hooks |
 | `creme serve-lan [--off]` | Linux server: let other devices reach the sites |
+
+### Setup wizard and sample data
+
+`creme site add` runs the same setup the wizard's Finish button runs, so a new site opens straight to the desk. Administrator stays the only user and the onboarding sidebar is off. ERPNext sites need a company: pass `--company`, or creme asks for one.
+
+After setup, creme checks that the home page isn't the wizard, the setup flags agree, and the tree roots (All Departments, All Item Groups and so on) exist with nothing above them. It repairs what it can and stops with an error otherwise. `creme site check` does the same on existing sites.
+
+Region defaults are United Arab Emirates, AED, Asia/Dubai, a January fiscal year and the Standard chart of accounts. Change them in `creme.yaml`:
+
+```yaml
+defaults:
+  country: India
+  currency: INR
+  timezone: Asia/Kolkata
+  fy_start: "04-01"
+```
+
+The sample data is 5 items (3 with opening stock), 2 customers and 2 suppliers. For other data, pass a file to `creme seed`:
+
+```yaml
+items:
+  - {item_code: EXT-6KG, item_name: Fire Extinguisher 6kg, rate: 180, buying_rate: 110, opening_qty: 40}
+  - {item_code: INSPECT, item_name: Annual Inspection, stock: false, rate: 450}
+customers: [{name: Marina Towers Owners Association}]
+suppliers: [{name: Safequip Trading LLC}]
+```
 
 `--side` opens `<user>.<site>`, for example `john.experts.creme`. It is the same site, with its own cookies, so you can be Administrator in one tab and another user in the next.
 

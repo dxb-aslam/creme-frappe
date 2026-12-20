@@ -139,12 +139,16 @@ def site():
 @click.option("--bench", "bench_name")
 @click.option("--apps", default="", help="Comma separated, e.g. erpnext,experts")
 @click.option("--primary", help="App this site is the main site for. Defaults to the last app.")
+@click.option("--company", help="Company for the setup wizard. Asked for when ERPNext is installed.")
+@click.option("--abbr", help="Company abbreviation. Defaults to the initials.")
+@click.option("--sample-data/--no-sample-data", default=True, help="Add sample items, customers and suppliers.")
 @click.option("--from-backup", "backup", type=click.Path(exists=True, dir_okay=False),
               help="Database backup (.sql.gz) on this machine to restore into the new site.")
 @click.option("--public-files", type=click.Path(exists=True, dir_okay=False), help="Public files tar from the same backup.")
 @click.option("--private-files", type=click.Path(exists=True, dir_okay=False), help="Private files tar from the same backup.")
-def site_add(name, bench_name, apps, primary, backup, public_files, private_files):
-    """Create <name>.<tld> and install apps."""
+def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup, public_files, private_files):
+    """Create <name>.<tld>, install apps and finish the setup wizard, or restore a backup."""
+    from . import sitesetup
     from .apps import get_app
 
     ws = Workspace()
@@ -154,6 +158,8 @@ def site_add(name, bench_name, apps, primary, backup, public_files, private_file
     bench_name = pick_bench(ws, bench_name)
     bp = ws.bench_path(bench_name)
     app_list = [a.strip() for a in apps.split(",") if a.strip()]
+    if not backup and sitesetup.needs_company(app_list):
+        company = sitesetup.ask_company(full, company)
     for app in app_list:
         if not bench_has_app(ws, bench_name, app):
             get_app(ws, app, bench_name, None)
@@ -182,6 +188,11 @@ def site_add(name, bench_name, apps, primary, backup, public_files, private_file
         ws.sites[full]["primary_for"] = primary
     ws.save()
     caddy.refresh(ws)
+    if not backup:
+        # A restored site already went through the wizard.
+        sitesetup.finish_setup(ws, full, company, abbr)
+        if sample_data and sitesetup.needs_company(app_list):
+            sitesetup.seed(ws, full)
     from .manifest import auto_export
     auto_export(ws)
     click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
