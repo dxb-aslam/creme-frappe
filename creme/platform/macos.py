@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from ..util import die, out, port_open, run, sudo_write, wait_port, which
+from ..util import die, out, port_open, resolves_to, run, sudo_run, sudo_write, wait_port, which
 
 name = "macos"
 
@@ -69,19 +69,30 @@ def mariadb_admin_cmd():
     return ["mariadb", "-u", out(["whoami"])]
 
 
-def setup_dns(cfg):
+def setup_dns(cfg, plan=None):
     tld, ip = cfg["tld"], cfg.get("lan_ip") or "127.0.0.1"
     etc = prefix() / "etc"
     conf_dir = etc / "dnsmasq.d"
-    conf_dir.mkdir(parents=True, exist_ok=True)
     main = etc / "dnsmasq.conf"
     line = f"conf-dir={conf_dir}/,*.conf"
     text = main.read_text() if main.exists() else ""
-    if line not in text.splitlines():
-        main.write_text(text + ("\n" if text and not text.endswith("\n") else "") + line + "\n")
-    (conf_dir / f"{tld}.conf").write_text(f"address=/{tld}/{ip}\n")
-    sudo_write(f"/etc/resolver/{tld}", "nameserver 127.0.0.1\n")
-    run(["sudo", "brew", "services", "restart", "dnsmasq"])
+    conf = conf_dir / f"{tld}.conf"
+    want = f"address=/{tld}/{ip}\n"
+    changed = line not in text.splitlines() or not conf.exists() or conf.read_text() != want
+    if changed and plan is None:
+        conf_dir.mkdir(parents=True, exist_ok=True)
+        if line not in text.splitlines():
+            main.write_text(text + ("\n" if text and not text.endswith("\n") else "") + line + "\n")
+        conf.write_text(want)
+    changed |= sudo_write(f"/etc/resolver/{tld}", "nameserver 127.0.0.1\n", plan)
+    if changed or not resolves_to(f"doctor.{tld}", ip):
+        sudo_run(["brew", "services", "restart", "dnsmasq"], plan)
+
+
+def sudo_commands(cfg, ws):
+    plan = []
+    setup_dns(cfg, plan)
+    return plan
 
 
 def setup_caddy(ws):

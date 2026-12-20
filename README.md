@@ -4,6 +4,19 @@ Run many local Frappe sites at the same time, across one or more benches. Each s
 
 Works on macOS (Homebrew), Ubuntu (apt + systemd, desktop or headless) and Windows through WSL2.
 
+## Set up from a Claude Code chat
+
+Say "set up my benches using https://github.com/dxb-aslam/creme-frappe" in any Claude Code chat. These steps are for the agent:
+
+1. Check for `pipx` (`brew install pipx` on macOS, `sudo apt install pipx` on Ubuntu). Ask before installing it.
+2. `pipx install "git+https://github.com/dxb-aslam/creme-frappe"`
+3. `gh auth status`. If it isn't logged in, ask the user to run `gh auth login` in their terminal.
+4. Ask the user for the workspace folder (default `creme` in the current folder) and the GitHub orgs that hold their Frappe apps.
+5. `creme init --print-sudo --yes --workspace <folder>`. If it prints commands, show them and ask the user to run them in their terminal. Never type or ask for a password.
+6. `creme init --yes --workspace <folder> --github-org <org>[,<org>]`. If it stops with "Needs sudo", go back to step 5. If it says MariaDB has a root password creme doesn't know, ask the user to run `creme init` in their terminal.
+7. `creme setup scan --json --fetch`. Show the benches, the apps (newest push first, with ahead and behind for the ones already cloned) and anything that exists only locally. Ask which to bring back, a few at a time.
+8. Write the picks to a plan file and run `creme setup apply --plan <file> --dry-run`. Show the commands, then run it without `--dry-run`.
+
 ## Install
 
 ```bash
@@ -45,11 +58,13 @@ creme login experts --role "Projects User" --side
 
 | Command | Does |
 |---|---|
-| `creme init` | Install and configure everything. Safe to rerun. |
+| `creme init [--yes] [--workspace X] [--github-org a,b]` | Install and configure everything. Safe to rerun. `--yes` asks nothing. |
+| `creme init --print-sudo` | The commands init needs sudo for. Changes nothing. |
 | `creme doctor` | Check DNS, ports, Caddy, MariaDB, Redis, the browser opener. Prints a fix for each failure. |
 | `creme bench new <name> --frappe <branch> [--python X] [--index N]` | New bench with its own port block |
 | `creme bench list` | Benches and their state |
 | `creme site add <name> --bench <b> --apps a,b` | New site `<name>.<tld>`, developer mode on |
+| `creme site add ... --from-backup x.sql.gz [--public-files t] [--private-files t]` | Same, with the data from a backup file you have |
 | `creme site drop <name>` | Drop a site (asks first) |
 | `creme up [site\|bench\|all]` / `down` | Start / stop benches. `up <site>` also opens the site as Administrator; `--no-open` skips that |
 | `creme status` | Sites, benches, what runs |
@@ -63,11 +78,24 @@ creme login experts --role "Projects User" --side
 | `creme app new <app> --bench <b>` | New app, private repo in your org, pushed |
 | `creme app get <app> --bench <b> [--branch]` | Clone, or a git worktree if another bench has it |
 | `creme app status [--fetch]` | Branch, ahead/behind, changes for every app |
+| `creme setup` | Guided: pick the benches, apps and sites to bring back, then create them |
+| `creme setup scan [--json] [--fetch] [--all]` | Apps on GitHub by last push, with ahead/behind for clones, local-only work, benches and sites |
+| `creme setup apply --plan p.json [--dry-run]` | Create the picks. Also `--bench name:version-NN`, `--app name@bench[:branch]`, `--site name:bench:a,b` |
+| `creme export [--print]` | Save benches, sites and app branches to your private `creme-workspace` repo |
+| `creme agent sync [--style]` | Rewrite the agent rules, settings and commit-msg hooks |
 | `creme serve-lan [--off]` | Linux server: let other devices reach the sites |
 
 `--side` opens `<user>.<site>`, for example `john.experts.creme`. It is the same site, with its own cookies, so you can be Administrator in one tab and another user in the next.
 
 Logins are logged to `<workspace>/logs/logins.log`.
+
+## Bring your benches back
+
+`creme setup` lists your Frappe apps on GitHub (your user and every org in `github_orgs`), newest push first, and shows for each clone its branch, ahead and behind, and uncommitted files. It also lists what exists only on this machine: apps with no GitHub remote, branches with no upstream, and benches or sites missing from creme.yaml. You pick what to bring back, and it runs `bench new`, `app get` and `site add` for you. It only adds. It never pulls, resets or drops anything.
+
+Which sites to make comes from the manifest: `creme export` saves benches, sites and app branches (no data, no passwords) to a private repo `<github_user>/creme-workspace`. Set `auto_export: true` in the config to save it after every `site add` and `site drop`. Without a manifest, setup offers one site per app.
+
+Sites come back empty. To bring data, restore a backup file you have with `site add --from-backup`. creme doesn't fetch backups from servers.
 
 ## How it works
 
@@ -84,7 +112,22 @@ Platform notes:
 
 ## Coding agent
 
-`creme init` also writes `<workspace>/CLAUDE.md` with the workspace rules, adds a session start hook that runs `creme which --cwd "$PWD" --ensure-up --quiet`, and installs a `creme` skill that maps plain requests ("open the site", "login as a project user", "side by side") to commands.
+`creme init` sets up the rules a coding agent follows in the workspace:
+
+- `<workspace>/CLAUDE.md`: workspace layout, creme commands and the git rules. Put your own notes in `<workspace>/CLAUDE.local.md`.
+- A `creme` skill that maps plain requests ("open the site", "login as a project user", "side by side") to commands.
+- `~/.config/creme/commit-style.md`, if you don't have one yet. Edit it to match how you write.
+- Commits, PRs and comments go out under your own git name and email. Agent attribution is off in the workspace settings, and in `~/.claude/settings.json` if you agree at init. Each app repo gets a `commit-msg` hook that drops Co-Authored-By and "Generated with" lines naming Claude or Anthropic. A repo with its own `commit-msg` hook keeps it.
+- A session start hook that runs `creme which --cwd "$PWD" --ensure-up --quiet`. It also refreshes CLAUDE.md and the skill after you update creme. If you edited CLAUDE.md by hand, the new version goes next to it as `CLAUDE.md.new`.
+
+`creme agent sync` does all of this again by hand (`--style` also replaces your commit style). `creme doctor` reports anything out of date.
+
+## Development
+
+```bash
+pip install -e ".[test]"
+pytest -q
+```
 
 ## License
 

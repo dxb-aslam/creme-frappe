@@ -20,6 +20,13 @@ def die(msg, code=1):
 def run(cmd, cwd=None, check=True, capture=False, input=None, secret=(), env=None, quiet=False):
     cmd = [str(c) for c in cmd]
     shown = " ".join(shlex.quote(c) for c in cmd)
+    if cmd[0] == "sudo" and cmd[1:2] != ["-n"] and not sys.stdin.isatty():
+        # No terminal (a coding agent, a hook): sudo can't ask, so fail fast and say what to run.
+        r = run(["sudo", "-n", *cmd[1:]], cwd=cwd, check=False, capture=True, input=input, env=env, quiet=quiet)
+        if check and r.returncode != 0:
+            die(f"Needs sudo, and there is no terminal to ask for the password. Run this in your terminal:\n"
+                f"  {shown}\nor all of them: `creme init --print-sudo`. Then run `creme init --yes` again.", code=3)
+        return r
     for s in secret:
         if s:
             shown = shown.replace(str(s), "***")
@@ -51,10 +58,38 @@ def which(name):
     return shutil.which(name)
 
 
-def sudo_write(path, text):
+def sudo_write(path, text, plan=None):
+    """Write a root-owned file unless it already says this. Returns True if it changed.
+
+    With plan (a list), only add the shell lines that would do it.
+    """
+    try:
+        if open(path).read() == text:
+            return False
+    except OSError:
+        pass
+    if plan is not None:
+        plan.append(f"sudo mkdir -p {os.path.dirname(path)}")
+        plan.append(f"printf %s {shlex.quote(text)} | sudo tee {path} >/dev/null")
+        return True
     click.secho(f"$ sudo tee {path}", fg="bright_black", err=True)
     run(["sudo", "mkdir", "-p", os.path.dirname(path)], quiet=True)
     run(["sudo", "tee", path], input=text, capture=True)
+    return True
+
+
+def sudo_run(args, plan=None):
+    if plan is not None:
+        plan.append("sudo " + " ".join(shlex.quote(str(a)) for a in args))
+    else:
+        run(["sudo", *args])
+
+
+def resolves_to(host, ip):
+    try:
+        return socket.gethostbyname(host) == ip
+    except OSError:
+        return False
 
 
 def port_open(port, host="127.0.0.1"):

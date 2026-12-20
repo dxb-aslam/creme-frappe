@@ -139,7 +139,11 @@ def site():
 @click.option("--bench", "bench_name")
 @click.option("--apps", default="", help="Comma separated, e.g. erpnext,experts")
 @click.option("--primary", help="App this site is the main site for. Defaults to the last app.")
-def site_add(name, bench_name, apps, primary):
+@click.option("--from-backup", "backup", type=click.Path(exists=True, dir_okay=False),
+              help="Database backup (.sql.gz) on this machine to restore into the new site.")
+@click.option("--public-files", type=click.Path(exists=True, dir_okay=False), help="Public files tar from the same backup.")
+@click.option("--private-files", type=click.Path(exists=True, dir_okay=False), help="Private files tar from the same backup.")
+def site_add(name, bench_name, apps, primary, backup, public_files, private_files):
     """Create <name>.<tld> and install apps."""
     from .apps import get_app
 
@@ -161,6 +165,15 @@ def site_add(name, bench_name, apps, primary):
     if not port_open(3306):
         detect().start_mariadb()
     run(cmd, cwd=bp, secret=[pw, admin_pw])
+    if backup:
+        restore = ["bench", "--site", full, "restore", Path(backup).resolve(), "--db-root-password", pw]
+        if public_files:
+            restore += ["--with-public-files", Path(public_files).resolve()]
+        if private_files:
+            restore += ["--with-private-files", Path(private_files).resolve()]
+        run(restore, cwd=bp, secret=[pw])
+        run(["bench", "--site", full, "migrate"], cwd=bp)
+        click.echo("Restored. Users and passwords are the ones in the backup; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
     run(["bench", "--site", full, "set-config", "host_name", f"http://{full}"], cwd=bp)
     ws.sites[full] = {"bench": bench_name, "apps": app_list}
@@ -169,6 +182,8 @@ def site_add(name, bench_name, apps, primary):
         ws.sites[full]["primary_for"] = primary
     ws.save()
     caddy.refresh(ws)
+    from .manifest import auto_export
+    auto_export(ws)
     click.echo(f"Site ready: http://{full}  (run `creme up {name}` if the bench is stopped)")
 
 
@@ -187,6 +202,8 @@ def site_drop(name, yes):
     del ws.sites[full]
     ws.save()
     caddy.refresh(ws)
+    from .manifest import auto_export
+    auto_export(ws)
     click.echo(f"Dropped {full}")
 
 
@@ -289,6 +306,14 @@ def site_for(ws, bench, app):
 def which_cmd(cwd, start, as_json, quiet):
     """Map a folder to its app, site, bench and URL."""
     ws = Workspace()
+    if quiet:
+        # This is the session start hook: bring the agent rules up to date after a creme update.
+        from .agent import sync_rules
+        try:
+            if (ws.root / "CLAUDE.md").exists():
+                sync_rules(ws)
+        except OSError:
+            pass
     path = Path(cwd).expanduser().resolve()
     try:
         rel = path.relative_to(ws.benches_dir.resolve())

@@ -23,4 +23,5 @@ Local Frappe sites live at `http://<name>.$tld`. Find the current site with `cre
 - Login exits with code 2 and a list when several users match. Show me the list and ask.
 - No user with that role: tell me, and offer `creme user add <site> --email <email> --role "<Role>"`.
 - Never type passwords into the browser. `creme` logs in by session.
+- Commits and PRs are mine: my git name and email, never the name of Claude, an AI or a tool. No Co-Authored-By or "Generated with" lines.
 - For "push it": never push to `main`, `master`, `develop` or `version-*` of a `$github_org` app without asking. Make a short branch first. Never force push.

@@ -1,13 +1,15 @@
 import socket
+from pathlib import Path
 
 import click
 
-from . import caddy, procs
+from . import agent, caddy, procs
+from .config import CONFIG_DIR
 from .base import cli
 from .config import Workspace, db_root_password
 from .platform import detect
 from .setup import mariadb_login_ok
-from .util import http_head, port_open, which
+from .util import http_head, out, port_open, which
 
 
 def mariadb_ok(cfg):
@@ -58,12 +60,63 @@ def checks(ws, plat):
             yield f"Bench {b} ports", not taken, "free" if not taken else "taken: " + ", ".join(taken), (
                 "Another process uses these ports. Stop it, or recreate the bench with a free --index.")
 
+    yield from agent_checks(ws)
+    yield from setup_checks(ws)
+
     opener = plat.opener()
     yield "Browser", bool(opener), str(opener or "none"), {
         "macos": "`open` should always exist",
         "linux": "sudo apt-get install xdg-utils",
         "wsl": "sudo apt-get install wslu",
     }[plat.name]
+
+
+def agent_checks(ws):
+    for path, body in agent.rules_files(ws).items():
+        state = agent.managed_state(path, body)
+        fix = (f"Merge your edits into {path.name}.new, then move it over {path.name}. Notes go in CLAUDE.local.md."
+               if state == "edited" else "creme agent sync")
+        yield f"Rules {path.name}", state == "current", f"{state}: {path}", fix
+
+    style = CONFIG_DIR / "commit-style.md"
+    yield "Commit style", style.exists(), str(style), "creme agent sync"
+
+    places = [ws.root / ".claude/settings.json"]
+    if ws.cfg.get("agent_no_attribution"):
+        places.append(Path.home() / ".claude/settings.json")
+    off = [p for p in places if agent.attribution_off(p)]
+    yield "Attribution off", len(off) == len(places), ", ".join(str(p) for p in places), "creme agent sync"
+
+    name, email = out(["git", "config", "user.name"]), out(["git", "config", "user.email"])
+    yield "Git identity", bool(name and email), f"{name or '?'} <{email or '?'}>", (
+        "git config --global user.name \"Your Name\"; git config --global user.email you@example.com")
+
+    states = {}
+    for repo in agent.app_repos(ws):
+        states.setdefault(agent.hook_state(repo), []).append(f"{repo.parent.parent.name}/{repo.name}")
+    bad = {k: v for k, v in states.items() if k in ("missing", "stale")}
+    detail = ", ".join(f"{len(v)} {k}" for k, v in sorted(states.items())) or "no app repos"
+    if states.get("foreign"):
+        detail += " (own hook kept: " + ", ".join(states["foreign"]) + ")"
+    yield "commit-msg hooks", not bad, detail, "creme agent sync"
+
+
+def setup_checks(ws):
+    from .guided import disk_benches, disk_sites
+    from .setup import github_orgs
+    owners = github_orgs(ws.cfg)
+    if which("gh") and owners:
+        hidden = [o for o in owners if not out(["gh", "api", f"users/{o}", "-q", ".login"])]
+        yield "GitHub access", not hidden, ", ".join(owners) + (f" (can't see: {', '.join(hidden)})" if hidden else ""), (
+            "gh auth login, and check the org names in ~/.config/creme/config.yaml")
+    on_disk = disk_benches(ws)
+    stray = [b for b in on_disk if b not in ws.benches]
+    stray += [f"{b}/{s}" for b in on_disk for s in disk_sites(ws, b) if s not in ws.sites]
+    missing = [b for b in ws.benches if b not in on_disk]
+    missing += [s for s, v in ws.sites.items() if v.get("bench") in on_disk and s not in disk_sites(ws, v["bench"])]
+    detail = "match" if not (stray or missing) else "; ".join(
+        x for x in (stray and "only on disk: " + ", ".join(stray), missing and "only in creme.yaml: " + ", ".join(missing)) if x)
+    yield "creme.yaml vs disk", not (stray or missing), detail, "creme setup scan shows them. Fix creme.yaml or the folders by hand."
 
 
 def run_checks(ws, plat):

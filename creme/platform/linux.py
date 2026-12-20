@@ -5,7 +5,7 @@ import sys
 
 import click
 
-from ..util import die, port_open, run, sudo_write, which
+from ..util import die, out, port_open, resolves_to, run, sudo_run, sudo_write, which
 
 name = "linux"
 DEFAULT_DNS_PORT = 5353
@@ -48,14 +48,26 @@ def check_system(cfg):
         die("Only apt based systems (Ubuntu, Debian) are supported.")
 
 
-def install_deps():
-    run(["sudo", "apt-get", "update", "-q"])
-    run(["sudo", "apt-get", "install", "-y", "-q", *APT_PACKAGES])
+def missing_packages():
+    return [p for p in APT_PACKAGES
+            if "install ok installed" not in out(["dpkg-query", "-W", "-f=${Status}", p])]
+
+
+def install_deps(plan=None):
+    need = missing_packages()
+    if need:
+        sudo_run(["apt-get", "update", "-q"], plan)
+        sudo_run(["apt-get", "install", "-y", "-q", *need], plan)
     if not which("caddy"):
-        run(["sudo", "apt-get", "install", "-y", "-q", "debian-keyring", "debian-archive-keyring", "apt-transport-https", "gpg"])
-        run(["bash", "-c", CADDY_REPO])
-        run(["sudo", "apt-get", "update", "-q"])
-        run(["sudo", "apt-get", "install", "-y", "-q", "caddy"])
+        sudo_run(["apt-get", "install", "-y", "-q", "debian-keyring", "debian-archive-keyring", "apt-transport-https", "gpg"], plan)
+        if plan is not None:
+            plan.append(CADDY_REPO)
+        else:
+            run(["bash", "-c", CADDY_REPO])
+        sudo_run(["apt-get", "update", "-q"], plan)
+        sudo_run(["apt-get", "install", "-y", "-q", "caddy"], plan)
+    if plan is not None:
+        return
     if not which("node"):
         die("Install Node 18 or newer (for example with nvm), then run `creme init` again.")
     npm = [p for p in ("pm2", "yarn") if not which(p)]
@@ -66,11 +78,15 @@ def install_deps():
         click.echo("GitHub CLI not found. App repo commands need it: https://cli.github.com")
 
 
-def setup_mariadb():
-    if not os.path.exists(MARIADB_CNF_PATH):
-        sudo_write(MARIADB_CNF_PATH, MARIADB_CNF)
-        run(["sudo", "systemctl", "restart", "mariadb"])
-    run(["sudo", "systemctl", "enable", "--now", "mariadb"])
+def service_on(name):
+    return out(["systemctl", "is-enabled", name]) == "enabled" and out(["systemctl", "is-active", name]) == "active"
+
+
+def setup_mariadb(plan=None):
+    if sudo_write(MARIADB_CNF_PATH, MARIADB_CNF, plan) and port_open(3306):
+        sudo_run(["systemctl", "restart", "mariadb"], plan)
+    if not service_on("mariadb"):
+        sudo_run(["systemctl", "enable", "--now", "mariadb"], plan)
 
 
 def start_mariadb():
@@ -92,17 +108,20 @@ def dns_conf(cfg, default_port=DEFAULT_DNS_PORT):
     return (f"port={port}\nlisten-address=127.0.0.1\nbind-interfaces\naddress=/{tld}/127.0.0.1\n", server)
 
 
-def setup_dns(cfg, default_port=DEFAULT_DNS_PORT):
+def setup_dns(cfg, default_port=DEFAULT_DNS_PORT, plan=None):
     conf, server = dns_conf(cfg, default_port)
-    sudo_write("/etc/dnsmasq.d/creme.conf", conf)
-    sudo_write("/etc/systemd/resolved.conf.d/creme.conf", f"[Resolve]\nDNS={server}\nDomains=~{cfg['tld']}\n")
-    run(["sudo", "systemctl", "enable", "dnsmasq"])
-    run(["sudo", "systemctl", "restart", "dnsmasq"])
-    run(["sudo", "systemctl", "restart", "systemd-resolved"])
+    changed = sudo_write("/etc/dnsmasq.d/creme.conf", conf, plan)
+    resolved = sudo_write("/etc/systemd/resolved.conf.d/creme.conf",
+                          f"[Resolve]\nDNS={server}\nDomains=~{cfg['tld']}\n", plan)
+    ip = cfg.get("lan_ip") or "127.0.0.1"
+    if changed or resolved or not service_on("dnsmasq") or not resolves_to(f"doctor.{cfg['tld']}", ip):
+        sudo_run(["systemctl", "enable", "dnsmasq"], plan)
+        sudo_run(["systemctl", "restart", "dnsmasq"], plan)
+        sudo_run(["systemctl", "restart", "systemd-resolved"], plan)
 
 
-def setup_caddy(ws):
-    caddy = which("caddy") or die("caddy not found")
+def setup_caddy(ws, plan=None):
+    caddy = which("caddy") or ("/usr/bin/caddy" if plan is not None else die("caddy not found"))
     user = getpass.getuser()
     group = grp.getgrgid(os.getgid()).gr_name
     # Run the packaged service as me, on the workspace Caddyfile. The unit keeps its :80 capability.
@@ -111,9 +130,19 @@ def setup_caddy(ws):
         f"ExecStart=\nExecStart={caddy} run --environ --config {ws.caddyfile} --adapter caddyfile\n"
         f"ExecReload=\nExecReload={caddy} reload --config {ws.caddyfile} --adapter caddyfile --force\n"
     )
-    sudo_write("/etc/systemd/system/caddy.service.d/creme.conf", dropin)
-    run(["sudo", "systemctl", "daemon-reload"])
-    run(["sudo", "systemctl", "enable", "caddy"])
+    if sudo_write("/etc/systemd/system/caddy.service.d/creme.conf", dropin, plan):
+        sudo_run(["systemctl", "daemon-reload"], plan)
+    if out(["systemctl", "is-enabled", "caddy"]) != "enabled":
+        sudo_run(["systemctl", "enable", "caddy"], plan)
+
+
+def sudo_commands(cfg, ws):
+    plan = []
+    install_deps(plan)
+    setup_mariadb(plan)
+    setup_dns(cfg, plan=plan)
+    setup_caddy(ws, plan)
+    return plan
 
 
 def start_caddy(ws):
