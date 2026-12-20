@@ -1,4 +1,5 @@
 import json
+import secrets
 from pathlib import Path
 
 import click
@@ -129,6 +130,18 @@ def bench_list():
 
 # ---- site ----------------------------------------------------------------
 
+def new_admin_password(ws):
+    """Random on a public server. On a dev machine it is the one from the config."""
+    return secrets.token_urlsafe(18) if ws.domain else str(ws.cfg.get("admin_password") or "admin")
+
+
+def save_admin_password(config_file, pw):
+    data = json.loads(config_file.read_text())
+    data["admin_password"] = pw
+    config_file.write_text(json.dumps(data, indent=1, sort_keys=True))
+    config_file.chmod(0o600)
+
+
 @cli.group()
 def site():
     """Manage sites."""
@@ -164,7 +177,7 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
         if not bench_has_app(ws, bench_name, app):
             get_app(ws, app, bench_name, None)
     pw = db_root_password(ws.cfg)
-    admin_pw = str(ws.cfg.get("admin_password") or "admin")
+    admin_pw = new_admin_password(ws)
     cmd = ["bench", "new-site", full, "--db-root-password", pw, "--admin-password", admin_pw]
     for app in app_list:
         cmd += ["--install-app", app]
@@ -177,12 +190,18 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
             restore += ["--with-public-files", Path(public_files).resolve()]
         if private_files:
             restore += ["--with-private-files", Path(private_files).resolve()]
-        run(restore, cwd=bp, secret=[pw])
+        if ws.domain:
+            # The backup may carry a weak password, and this site is on the internet.
+            restore += ["--admin-password", admin_pw]
+        run(restore, cwd=bp, secret=[pw, admin_pw])
         run(["bench", "--site", full, "migrate"], cwd=bp)
-        click.echo("Restored. Users and passwords are the ones in the backup; `creme open` still logs you in.")
+        click.echo("Restored. Users and passwords are the ones in the backup"
+                   + (", except Administrator's" if ws.domain else "") + "; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
     run(["bench", "--site", full, "set-config", "host_name", ws.url(full)], cwd=bp)
     if ws.domain:
+        save_admin_password(bp / "sites" / full / "site_config.json", admin_pw)
+        click.echo(f"The Administrator password is in {bp / 'sites' / full / 'site_config.json'}")
         # The browser opens live updates on this port. The bench's own port is not open to the internet.
         run(["bench", "--site", full, "set-config", "-p", "socketio_port", "443"], cwd=bp)
     ws.sites[full] = {"bench": bench_name, "apps": app_list}
