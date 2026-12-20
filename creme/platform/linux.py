@@ -132,6 +132,9 @@ def setup_caddy(ws, plan=None):
     )
     if sudo_write("/etc/systemd/system/caddy.service.d/creme.conf", dropin, plan):
         sudo_run(["systemctl", "daemon-reload"], plan)
+        if out(["systemctl", "is-active", "caddy"]) == "active":
+            # A reload would keep the old user. caddy.ensure starts it again with the new unit.
+            sudo_run(["systemctl", "stop", "caddy"], plan)
     if out(["systemctl", "is-enabled", "caddy"]) != "enabled":
         sudo_run(["systemctl", "enable", "caddy"], plan)
 

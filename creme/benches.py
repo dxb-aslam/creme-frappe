@@ -182,6 +182,9 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
         click.echo("Restored. Users and passwords are the ones in the backup; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
     run(["bench", "--site", full, "set-config", "host_name", ws.url(full)], cwd=bp)
+    if ws.domain:
+        # The browser opens live updates on this port. The bench's own port is not open to the internet.
+        run(["bench", "--site", full, "set-config", "-p", "socketio_port", "443"], cwd=bp)
     ws.sites[full] = {"bench": bench_name, "apps": app_list}
     primary = primary or (app_list[-1] if app_list else None)
     if primary:
