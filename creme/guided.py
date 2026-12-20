@@ -10,6 +10,7 @@ from .base import cli
 from .benches import FRAPPE_APPS
 from .config import Workspace
 from .setup import github_orgs
+from .sitesetup import needs_company, suggest_company
 from .util import die, out
 
 REPOS_QUERY = """
@@ -177,7 +178,7 @@ def scan(ws, fetch=False, show_all=False, manifest=None):
     sites = []
     for name, s in {**(manifest.get("sites") or {}), **ws.sites}.items():
         sites.append({"id": f"site:{name}", "name": name, "bench": s.get("bench"), "apps": s.get("apps", []),
-                      "primary_for": s.get("primary_for"),
+                      "primary_for": s.get("primary_for"), "company": s.get("company"),
                       "state": "registered" if name in ws.sites else "manifest"})
 
     return {"owners": owners, "unreadable_owners": failed, "fetched": fetch, "manifest": found_manifest,
@@ -262,7 +263,7 @@ def guided(ws, fetch):
         elif kind == "app" and not item["local"]:
             plan["apps"].append({"name": item["name"], "bench": None, "branch": item.get("branch"), "frappe": item["frappe"]})
         elif kind == "site" and item["state"] == "manifest":
-            plan["sites"].append({k: item[k] for k in ("name", "bench", "apps", "primary_for")})
+            plan["sites"].append({k: item[k] for k in ("name", "bench", "apps", "primary_for", "company")})
         elif kind.startswith("local"):
             click.echo(f"{item['name']}: only on this machine, so there is nothing to bring back.")
         else:
@@ -388,6 +389,9 @@ def plan_steps(ws, plan):
                "--apps", ",".join(s.get("apps", []))]
         if s.get("primary_for"):
             cmd += ["--primary", s["primary_for"]]
+        if needs_company(s.get("apps", [])):
+            # site add can't ask when an agent runs the plan.
+            cmd += ["--company", s.get("company") or suggest_company(s["name"])]
         steps.append(cmd)
     return steps, notes
 

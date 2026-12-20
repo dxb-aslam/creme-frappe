@@ -32,7 +32,7 @@ def build(ws):
             apps[f"{bench}/{path.name}"] = {"remote": st["origin"], "branch": st["branch"]}
     return {
         "benches": {n: {k: b[k] for k in ("frappe", "python") if b.get(k)} for n, b in ws.benches.items()},
-        "sites": {n: {k: s[k] for k in ("bench", "apps", "primary_for") if s.get(k)} for n, s in ws.sites.items()},
+        "sites": {n: {k: s[k] for k in ("bench", "apps", "primary_for", "company") if s.get(k)} for n, s in ws.sites.items()},
         "apps": apps,
     }
 

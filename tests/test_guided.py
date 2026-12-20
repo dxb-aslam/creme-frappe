@@ -107,7 +107,8 @@ def test_plan_steps_skip_what_is_there_and_note_behind(workspace):
         ["app", "get", "blog", "--bench", "b2", "--branch", "develop"],
         ["app", "get", "erpnext", "--bench", "b1"],
         ["app", "get", "erpnext", "--bench", "b2"],
-        ["site", "add", "blog", "--bench", "b2", "--apps", "erpnext,blog", "--primary", "blog"],
+        ["site", "add", "blog", "--bench", "b2", "--apps", "erpnext,blog", "--primary", "blog",
+         "--company", "Blog Trading LLC"],
         ["site", "add", "shop2", "--bench", "b1", "--apps", "shop"],
     ]
     assert len(notes) == 1 and "shop in b1 is 1 behind" in notes[0]
