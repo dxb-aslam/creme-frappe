@@ -9,6 +9,8 @@ from .config import Workspace
 from .platform import detect
 from .util import die, slug
 
+LINK_MINUTES = 10
+
 
 def list_users(ws, site, role=None):
     users = frappe_py.call(ws, site, frappe_py.USERS)
@@ -38,15 +40,21 @@ def login(ws, site, user, side=False):
             ws.save()
             caddy.refresh(ws)
     ensure_up(ws, ws.sites[site]["bench"], wait=True)
-    sid = frappe_py.call(ws, site, frappe_py.LOGIN, user=user)
-    url = f"{ws.url(host)}/app?sid={sid}"
+    if ws.domain:
+        # These links get sent around, so they must not carry a session id.
+        key = frappe_py.call(ws, site, frappe_py.LOGIN_KEY, user=user, seconds=LINK_MINUTES * 60)
+        url = f"{ws.url(host)}/api/method/frappe.www.login.login_via_key?key={key}"
+    else:
+        sid = frappe_py.call(ws, site, frappe_py.LOGIN, user=user)
+        url = f"{ws.url(host)}/app?sid={sid}"
     ws.logs.mkdir(parents=True, exist_ok=True)
     with open(ws.logs / "logins.log", "a") as f:
         f.write(f"{datetime.datetime.now().isoformat(timespec='seconds')}\t{host}\t{user}\n")
     if detect().open_url(url):
         click.echo(f"Opened {ws.url(host)} as {user}")
     else:
-        click.echo(f"Open this to log in as {user}:\n{url}")
+        note = f" (works once, within {LINK_MINUTES} minutes)" if ws.domain else ""
+        click.echo(f"Open this to log in as {user}{note}:\n{url}")
 
 
 @cli.command("open")

@@ -147,7 +147,7 @@ Sites come back empty. To bring data, restore a backup file you have with `site 
 - Bench `i` uses web `8000+i`, socketio `9000+i`, redis cache `13000+i`, redis queue `11000+i`, file watcher `6787+i`.
 - dnsmasq answers `*.<tld>` with 127.0.0.1. Caddy on port 80 sends each host to its bench. `<workspace>/Caddyfile` is generated on every change.
 - pm2 runs `bench start` for each bench in the background (systemd on a server with a domain).
-- Login makes a session in the site and opens `/app?sid=...`. No passwords are typed.
+- Login makes a session in the site and opens `/app?sid=...`. No passwords are typed. With a real domain it prints a link that works once, within 10 minutes.
 
 Platform notes:
 

@@ -44,3 +44,11 @@ def repo(tmp_path):
     git("init", "-q", cwd=path)
     git("commit", "-q", "--allow-empty", "-m", "Init", cwd=path)
     return path
+
+
+@pytest.fixture
+def public(env):
+    from creme.config import Workspace
+
+    _, cfg = env
+    return Workspace({**cfg, "domain": "dev.example.com"})

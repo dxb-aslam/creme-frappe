@@ -31,6 +31,14 @@ frappe.local.login_manager.login_as(args["user"])
 result = frappe.session.sid
 """
 
+# Frappe's own one-time link: the key works once and expires.
+LOGIN_KEY = """
+if not frappe.db.exists("User", {"name": args["user"], "enabled": 1}):
+    frappe.throw(f"No enabled user {args['user']}")
+result = frappe.generate_hash(length=40)
+frappe.cache.set_value(f"one_time_login_key:{result}", args["user"], expires_in_sec=args["seconds"])
+"""
+
 USERS = """
 roles = {}
 for r in frappe.get_all("Has Role", filters={"parenttype": "User"}, fields=["parent", "role"]):

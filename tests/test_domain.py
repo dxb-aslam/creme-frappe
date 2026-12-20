@@ -5,12 +5,6 @@ from creme import agent, setup
 from creme.config import Workspace
 
 
-@pytest.fixture
-def public(env):
-    _, cfg = env
-    return Workspace({**cfg, "domain": "dev.example.com"})
-
-
 def test_local_names_stay_as_they_were(env):
     ws = Workspace(env[1])
     assert ws.site_name("shop") == ws.site_name("shop.creme") == "shop.creme"
