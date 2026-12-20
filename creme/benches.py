@@ -190,10 +190,11 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
             restore += ["--with-public-files", Path(public_files).resolve()]
         if private_files:
             restore += ["--with-private-files", Path(private_files).resolve()]
+        run(restore, cwd=bp, secret=[pw])
         if ws.domain:
             # The backup may carry a weak password, and this site is on the internet.
-            restore += ["--admin-password", admin_pw]
-        run(restore, cwd=bp, secret=[pw, admin_pw])
+            # restore's own --admin-password doesn't change it.
+            run(["bench", "--site", full, "set-admin-password", admin_pw], cwd=bp, secret=[admin_pw])
         run(["bench", "--site", full, "migrate"], cwd=bp)
         click.echo("Restored. Users and passwords are the ones in the backup"
                    + (", except Administrator's" if ws.domain else "") + "; `creme open` still logs you in.")
