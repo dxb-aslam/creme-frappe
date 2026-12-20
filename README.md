@@ -37,6 +37,7 @@ Your settings live in `~/.config/creme/config.yaml`:
 
 ```yaml
 tld: creme               # sites are <name>.creme
+domain: dev.example.com  # only on a server, set by init --domain; replaces tld
 workspace: ~/creme
 github_org: your-org      # where your Frappe apps live
 github_user: your-user
@@ -118,6 +119,20 @@ suppliers: [{name: Safequip Trading LLC}]
 
 Logins are logged to `<workspace>/logs/logins.log`.
 
+## On a server with a real domain
+
+```bash
+creme init --domain dev.example.com
+```
+
+Ubuntu or Debian only. Point an A record at the server for each site, or one for `*.dev.example.com`, and open ports 80 and 443. What changes:
+
+- Sites are `https://<name>.dev.example.com`. Caddy gets a certificate for each one. Nothing uses dnsmasq.
+- `--side` opens `<name>--<user>.dev.example.com`, so one wildcard record covers it.
+- Each new site gets a random Administrator password, kept in its `site_config.json`. `creme open` prints a login link. Treat that link like a password.
+- Benches run as systemd user services instead of pm2. A bench you left up comes back after a reboot.
+- Sites still run in developer mode. Keep the bench ports (8000 and up) closed to the internet.
+
 ## Bring your benches back
 
 `creme setup` lists your Frappe apps on GitHub (your user and every org in `github_orgs`), newest push first, and shows for each clone its branch, ahead and behind, and uncommitted files. It also lists what exists only on this machine: apps with no GitHub remote, branches with no upstream, and benches or sites missing from creme.yaml. You pick what to bring back, and it runs `bench new`, `app get` and `site add` for you. It only adds. It never pulls, resets or drops anything.
@@ -131,7 +146,7 @@ Sites come back empty. To bring data, restore a backup file you have with `site 
 - `<workspace>/creme.yaml` lists benches and sites. It is the only source of truth.
 - Bench `i` uses web `8000+i`, socketio `9000+i`, redis cache `13000+i`, redis queue `11000+i`, file watcher `6787+i`.
 - dnsmasq answers `*.<tld>` with 127.0.0.1. Caddy on port 80 sends each host to its bench. `<workspace>/Caddyfile` is generated on every change.
-- pm2 runs `bench start` for each bench in the background.
+- pm2 runs `bench start` for each bench in the background (systemd on a server with a domain).
 - Login makes a session in the site and opens `/app?sid=...`. No passwords are typed.
 
 Platform notes:
