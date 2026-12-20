@@ -4,7 +4,7 @@ from pathlib import Path
 
 import click
 
-from . import caddy, procs
+from . import caddy, frappe_py, procs
 from .base import cli
 from .config import Workspace, db_root_password
 from .platform import detect
@@ -185,6 +185,10 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
         detect().start_mariadb()
     run(cmd, cwd=bp, secret=[pw, admin_pw])
     if backup:
+        if ws.domain:
+            # A copy must not email real people or run the original's jobs.
+            for key in ("mute_emails", "pause_scheduler"):
+                run(["bench", "--site", full, "set-config", "-p", key, "1"], cwd=bp)
         restore = ["bench", "--site", full, "restore", Path(backup).resolve(), "--db-root-password", pw]
         if public_files:
             restore += ["--with-public-files", Path(public_files).resolve()]
@@ -196,10 +200,13 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
             # restore's own --admin-password doesn't change it.
             run(["bench", "--site", full, "set-admin-password", admin_pw], cwd=bp, secret=[admin_pw])
         run(["bench", "--site", full, "migrate"], cwd=bp)
-        click.echo("Restored. Users and passwords are the ones in the backup"
-                   + (", except Administrator's" if ws.domain else "") + "; `creme open` still logs you in.")
+        click.echo("Restored. " + ("Old passwords are cleared, emails are muted and the scheduler is paused"
+                                   if ws.domain else "Users and passwords are the ones in the backup")
+                   + "; `creme open` still logs you in.")
     run(["bench", "--site", full, "set-config", "-p", "developer_mode", "1"], cwd=bp)
-    run(["bench", "--site", full, "set-config", "host_name", ws.url(full)], cwd=bp)
+    # Without a port, Frappe adds the bench's own in developer mode, and that one is closed outside.
+    host = ws.url(full) + (":443" if ws.domain else "")
+    run(["bench", "--site", full, "set-config", "host_name", host], cwd=bp)
     if ws.domain:
         save_admin_password(bp / "sites" / full / "site_config.json", admin_pw)
         click.echo(f"The Administrator password is in {bp / 'sites' / full / 'site_config.json'}")
@@ -209,6 +216,9 @@ def site_add(name, bench_name, apps, primary, company, abbr, sample_data, backup
     primary = primary or (app_list[-1] if app_list else None)
     if primary:
         ws.sites[full]["primary_for"] = primary
+    if backup and ws.domain:
+        # Before Caddy serves the site.
+        frappe_py.call(ws, full, frappe_py.CLEAR_LOGINS)
     ws.save()
     caddy.refresh(ws)
     if not backup:

@@ -39,6 +39,17 @@ result = frappe.generate_hash(length=40)
 frappe.cache.set_value(f"one_time_login_key:{result}", args["user"], expires_in_sec=args["seconds"])
 """
 
+# Every way in that came with a backup, except Administrator's new password.
+CLEAR_LOGINS = """
+db = frappe.db
+db.sql("delete from __Auth where doctype='User' and fieldname='password' and name!='Administrator'")
+db.sql("delete from tabSessions where sid!=''")
+db.sql("update tabUser set reset_password_key=null, api_key=null where name!=''")
+for t in ("OAuth Bearer Token", "OAuth Authorization Code"):
+    if db.table_exists(t):
+        db.sql(f"delete from `tab{t}` where name!=''")
+"""
+
 USERS = """
 roles = {}
 for r in frappe.get_all("Has Role", filters={"parenttype": "User"}, fields=["parent", "role"]):

@@ -128,6 +128,7 @@ creme init --domain dev.example.com
 Ubuntu or Debian only. Point an A record at the server for each site, or one for `*.dev.example.com`, and open ports 80 and 443. What changes:
 
 - Sites are `https://<name>.dev.example.com`. Caddy gets a certificate for each one. Nothing uses dnsmasq.
+- `creme site add --from-backup` clears the old passwords, sessions and tokens, mutes emails and pauses the scheduler.
 - `--side` opens `<name>--<user>.dev.example.com`, so one wildcard record covers it.
 - Each new site gets a random Administrator password, kept in its `site_config.json`. `creme open` prints a login link. Treat that link like a password.
 - Benches run as systemd user services instead of pm2. A bench you left up comes back after a reboot.
