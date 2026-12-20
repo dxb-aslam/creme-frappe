@@ -23,7 +23,7 @@ def check_system(cfg):
         die("Homebrew is needed: https://brew.sh")
 
 
-def install_deps():
+def install_deps(cfg):
     need = [pkg for binary, pkg in [
         ("mariadb", "mariadb"), ("redis-server", "redis"), ("caddy", "caddy"),
         ("node", "node"), ("git", "git"), ("gh", "gh"), ("pkg-config", "pkg-config"),

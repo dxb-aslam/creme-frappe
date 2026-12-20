@@ -16,8 +16,8 @@ HOSTS = Path("/mnt/c/Windows/System32/drivers/etc/hosts")
 BEGIN, END = "# creme begin", "# creme end"
 
 
-def install_deps(plan=None):
-    linux.install_deps(plan)
+def install_deps(cfg, plan=None):
+    linux.install_deps(cfg, plan)
     if not which("wslview"):
         sudo_run(["apt-get", "install", "-y", "-q", "wslu"], plan)
 
@@ -26,7 +26,7 @@ def sudo_commands(cfg, ws):
     plan = []
     if "systemd=true" not in (Path("/etc/wsl.conf").read_text() if Path("/etc/wsl.conf").exists() else "").replace(" ", ""):
         plan.append("printf '\\n[boot]\\nsystemd=true\\n' | sudo tee -a /etc/wsl.conf")
-    install_deps(plan)
+    install_deps(cfg, plan)
     linux.setup_mariadb(plan)
     linux.setup_dns(cfg, default_port=53, plan=plan)
     linux.setup_caddy(ws, plan)

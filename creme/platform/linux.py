@@ -48,13 +48,14 @@ def check_system(cfg):
         die("Only apt based systems (Ubuntu, Debian) are supported.")
 
 
-def missing_packages():
-    return [p for p in APT_PACKAGES
-            if "install ok installed" not in out(["dpkg-query", "-W", "-f=${Status}", p])]
+def missing_packages(cfg):
+    # A real domain has its own DNS.
+    return [p for p in APT_PACKAGES if not (p == "dnsmasq" and cfg.get("domain"))
+            and "install ok installed" not in out(["dpkg-query", "-W", "-f=${Status}", p])]
 
 
-def install_deps(plan=None):
-    need = missing_packages()
+def install_deps(cfg, plan=None):
+    need = missing_packages(cfg)
     if need:
         sudo_run(["apt-get", "update", "-q"], plan)
         sudo_run(["apt-get", "install", "-y", "-q", *need], plan)
@@ -70,7 +71,7 @@ def install_deps(plan=None):
         return
     if not which("node"):
         die("Install Node 18 or newer (for example with nvm), then run `creme init` again.")
-    npm = [p for p in ("pm2", "yarn") if not which(p)]
+    npm = [p for p in (("yarn",) if cfg.get("domain") else ("pm2", "yarn")) if not which(p)]
     if npm:
         if run(["npm", "install", "-g", *npm], check=False).returncode:
             run(["sudo", "npm", "install", "-g", *npm])
@@ -109,6 +110,8 @@ def dns_conf(cfg, default_port=DEFAULT_DNS_PORT):
 
 
 def setup_dns(cfg, default_port=DEFAULT_DNS_PORT, plan=None):
+    if cfg.get("domain"):
+        return
     conf, server = dns_conf(cfg, default_port)
     changed = sudo_write("/etc/dnsmasq.d/creme.conf", conf, plan)
     resolved = sudo_write("/etc/systemd/resolved.conf.d/creme.conf",
@@ -141,11 +144,23 @@ def setup_caddy(ws, plan=None):
 
 def sudo_commands(cfg, ws):
     plan = []
-    install_deps(plan)
+    install_deps(cfg, plan)
     setup_mariadb(plan)
     setup_dns(cfg, plan=plan)
     setup_caddy(ws, plan)
+    if ws.domain:
+        setup_boot(plan)
     return plan
+
+
+def lingers():
+    return out(["loginctl", "show-user", getpass.getuser(), "-p", "Linger", "--value"]) == "yes"
+
+
+def setup_boot(plan=None):
+    """Let my services start at boot, with nobody logged in."""
+    if not lingers():
+        sudo_run(["loginctl", "enable-linger", getpass.getuser()], plan)
 
 
 def start_caddy(ws):
@@ -172,6 +187,8 @@ def after_change(ws):
 
 
 def dns_fix(cfg):
+    if cfg.get("domain"):
+        return f"Add an A record for it (or for *.{cfg['domain']}) pointing to this server."
     return ("Run `creme init` again. Check `systemctl status dnsmasq` and "
             "`resolvectl query doctor." + cfg["tld"] + "`.")
 

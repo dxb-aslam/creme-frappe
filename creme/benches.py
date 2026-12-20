@@ -291,10 +291,7 @@ def logs(target, lines, follow):
     """Show bench logs for a site or bench."""
     ws = Workspace()
     b = target_benches(ws, target)[0]
-    cmd = ["pm2", "logs", procs.proc(b), "--lines", lines]
-    if not follow:
-        cmd.append("--nostream")
-    run(cmd, quiet=True, check=False)
+    procs.show_logs(b, lines, follow)
 
 
 # ---- which ---------------------------------------------------------------

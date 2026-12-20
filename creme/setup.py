@@ -166,7 +166,7 @@ def init(workspace, github_user, orgs, attribution, domain, yes, print_sudo):
 
     plat.check_system(cfg)
     fresh_db = not (which("mariadb") or which("mysql"))
-    plat.install_deps()
+    plat.install_deps(cfg)
     ensure_bench_cli()
     plat.setup_mariadb()
     ensure_db_password(cfg, plat, fresh=fresh_db, ask=not yes)
@@ -179,6 +179,8 @@ def init(workspace, github_user, orgs, attribution, domain, yes, print_sudo):
 
     plat.setup_dns(cfg)
     plat.setup_caddy(ws)
+    if ws.domain:
+        plat.setup_boot()
     caddy.ensure(ws, plat)
     agent.install(ws)
     click.echo(f"Workspace ready at {ws.root}\n")

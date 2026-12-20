@@ -17,14 +17,33 @@ def mariadb_ok(cfg):
     return bool(pw) and mariadb_login_ok(pw)
 
 
-def checks(ws, plat):
-    tld = ws.tld
+def local_dns(ws, plat):
     want = ws.cfg.get("lan_ip") or "127.0.0.1"
+    got = lookup(f"doctor.{ws.tld}")
+    return "DNS", got == want, f"doctor.{ws.tld} -> {got or 'nothing'}", plat.dns_fix(ws.cfg)
+
+
+def public_checks(ws, plat):
+    hosts = [h for site in sorted(ws.sites)
+             for h in (site, *(ws.side_host(site, s) for s in ws.sites[site].get("side", [])))]
+    lost = [h for h in hosts if not lookup(h)]
+    detail = "no DNS for " + ", ".join(lost) if lost else f"{len(hosts)} address(es) on {ws.domain} resolve"
+    yield "DNS", not lost, detail, plat.dns_fix(ws.cfg)
+    yield "Start at boot", plat.lingers(), "benches left up come back after a reboot", "creme init"
+
+
+def lookup(host):
     try:
-        got = socket.gethostbyname(f"doctor.{tld}")
+        return socket.gethostbyname(host)
     except OSError:
-        got = None
-    yield "DNS", got == want, f"doctor.{tld} -> {got or 'nothing'}", plat.dns_fix(ws.cfg)
+        return None
+
+
+def checks(ws, plat):
+    if ws.domain:
+        yield from public_checks(ws, plat)
+    else:
+        yield local_dns(ws, plat)
 
     yield "MariaDB", mariadb_ok(ws.cfg), "root login on localhost", (
         plat.mariadb_fix() if not port_open(3306) else "Root login failed. Run `creme init` to set the password.")
@@ -39,6 +58,8 @@ def checks(ws, plat):
         ("git", plat.install_hint("git")),
         ("gh", "Install the GitHub CLI: https://cli.github.com"),
     ]:
+        if tool == "pm2" and procs.systemd(ws.cfg):
+            continue
         yield tool, bool(which(tool)), which(tool) or "not found", fix
 
     yield "Caddy", caddy.running(), "admin API on localhost:2019", "creme up"
