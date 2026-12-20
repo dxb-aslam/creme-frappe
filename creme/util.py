@@ -107,10 +107,15 @@ def wait_port(port, timeout=120):
     return False
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 def http_head(url, timeout=2):
-    """Response headers, or None if nothing answers."""
+    """Headers of the first response, or None if nothing answers."""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=timeout) as r:
+        with urllib.request.build_opener(NoRedirect).open(url, timeout=timeout) as r:
             return r.headers
     except urllib.error.HTTPError as e:
         return e.headers
